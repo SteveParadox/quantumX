@@ -1,10 +1,15 @@
+import os
+import tempfile
 import secrets
 import base64
 import json
 import time
+import threading
+from typing import Optional
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import x25519
 from kybercffi import KyberKEM
@@ -12,15 +17,61 @@ from kybercffi import KyberKEM
 # -----------------------------
 # CONFIG / PQ SETTINGS
 # -----------------------------
-KYBER_SECURITY_LEVEL = 5  # Kyber1024
+KYBER_SECURITY_LEVEL = 5
 kyber = KyberKEM.create(security_level=KYBER_SECURITY_LEVEL)
+
+SUPPORTED_VERSION = "2.1"
+SUPPORTED_KEX = "x25519-kyber"
+
+# -----------------------------
+# NEW HELPERS / REPLAY CACHE
+# -----------------------------
+def _hkdf_info_bytes(session_id: str, timestamp: int) -> bytes:
+    ts_bytes = int(timestamp).to_bytes(8, "big")
+    return b"session=" + session_id.encode("utf-8") + b";ts=" + ts_bytes
+
+def _make_envelope_aad(version: str, kex: str, session_id: str, timestamp: int,
+                       x25519_pub_b64: str, hkdf_salt_b64: str) -> bytes:
+    return (
+        b"version=" + version.encode("utf-8") +
+        b";kex=" + kex.encode("utf-8") +
+        b";session=" + session_id.encode("utf-8") +
+        b";ts=" + int(timestamp).to_bytes(8, "big") +
+        b";x25519_pub=" + x25519_pub_b64.encode("utf-8") +
+        b";hkdf_salt=" + hkdf_salt_b64.encode("utf-8")
+    )
+
+class ReplayCache:
+    def __init__(self):
+        self._store = {}
+        self._lock = threading.Lock()
+
+    def is_replay(self, session_id: str) -> bool:
+        now = time.time()
+        with self._lock:
+            expiry = self._store.get(session_id)
+            if expiry is None:
+                return False
+            if expiry < now:
+                del self._store[session_id]
+                return False
+            return True
+
+    def mark_seen(self, session_id: str, ttl: int):
+        expiry = time.time() + ttl
+        with self._lock:
+            self._store[session_id] = expiry
+
+DEFAULT_REPLAY_CACHE = ReplayCache()
 
 # -----------------------------
 # KEY MANAGEMENT
 # -----------------------------
-class HybridPQKeyManager:
-    """Manages X25519 + Kyber key pairs and provides serialization."""
+def secure_wipe(buf: bytearray):
+    for i in range(len(buf)):
+        buf[i] = 0
 
+class HybridPQKeyManager:
     def __init__(self):
         self.x25519_priv = x25519.X25519PrivateKey.generate()
         self.x25519_pub = self.x25519_priv.public_key()
@@ -58,6 +109,27 @@ class HybridPQKeyManager:
         manager.kyber_priv = base64.b64decode(data["kyber_priv"])
         return manager
 
+    def export_for_persistence(self) -> bytearray:
+        data = {
+            "x25519_priv": base64.b64encode(
+                self.x25519_priv.private_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PrivateFormat.Raw,
+                    encryption_algorithm=serialization.NoEncryption()
+                )
+            ).decode(),
+            "x25519_pub": base64.b64encode(
+                self.x25519_pub.public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw
+                )
+            ).decode(),
+            "kyber_pub": base64.b64encode(self.kyber_pub).decode(),
+            "kyber_priv": base64.b64encode(self.kyber_priv).decode(),
+        }
+        raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return bytearray(raw)
+
 # -----------------------------
 # AES-GCM UTILS
 # -----------------------------
@@ -73,30 +145,23 @@ def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
     }
 
 # -----------------------------
-# HYBRID PQ ENCRYPTION WITH PRACTICAL ENHANCEMENTS
+# HYBRID PQ ENCRYPTION
 # -----------------------------
 def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
-                   session_id: str = None) -> tuple[dict, str, bytes]:
-    """Encrypt using X25519 + Kyber hybrid KEX with protocol versioning, HKDF metadata binding, and replay protection."""
-    
+                   session_id: Optional[str] = None) -> dict:
     session_id = session_id or secrets.token_hex(16)
     timestamp = int(time.time())
 
-    # Ephemeral X25519 + Kyber keys
     eph_x25519_priv = x25519.X25519PrivateKey.generate()
     eph_x25519_pub = eph_x25519_priv.public_key()
-    eph_kyber_pub, eph_kyber_priv = kyber.generate_keypair()
 
-    # Inner AES
     inner = encrypt_aes_gcm(plaintext)
 
-    # Shared secrets
     x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
     kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
 
-    # Hybrid key derivation with metadata binding
     hkdf_salt = secrets.token_bytes(16)
-    hkdf_info = f"session:{session_id},ts:{timestamp}".encode()
+    hkdf_info = _hkdf_info_bytes(session_id, timestamp)
     combined = x25519_shared + kyber_shared
     derived_key = HKDF(
         algorithm=hashes.SHA256(),
@@ -106,53 +171,86 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         backend=default_backend()
     ).derive(combined)
 
-    # Outer AES-GCM
     nonce2 = secrets.token_bytes(12)
-    aesgcm2 = AESGCM(derived_key)
-    double_ct = aesgcm2.encrypt(nonce2, json.dumps(inner).encode("utf-8"), None)
-
-    envelope = {
-        "version": "2.1",
-        "kex": "x25519-kyber",
-        "session_id": session_id,
-        "timestamp": timestamp,
-        "x25519_pub": base64.b64encode(eph_x25519_pub.public_bytes(
+    x25519_pub_b64 = base64.b64encode(
+        eph_x25519_pub.public_bytes(
             encoding=serialization.Encoding.Raw,
             format=serialization.PublicFormat.Raw
-        )).decode(),
-        "kyber_ct": base64.b64encode(kyber_ct).decode(),
-        "hkdf_salt": base64.b64encode(hkdf_salt).decode(),
-        "nonce": base64.b64encode(nonce2).decode(),
-        "double_ciphertext": base64.b64encode(double_ct).decode()
+        )
+    ).decode("utf-8")
+    hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
+
+    aad = _make_envelope_aad(
+        version=SUPPORTED_VERSION,
+        kex=SUPPORTED_KEX,
+        session_id=session_id,
+        timestamp=timestamp,
+        x25519_pub_b64=x25519_pub_b64,
+        hkdf_salt_b64=hkdf_salt_b64
+    )
+
+    aesgcm2 = AESGCM(derived_key)
+    double_ct = aesgcm2.encrypt(nonce2, json.dumps(inner).encode("utf-8"), aad)
+
+    envelope = {
+        "version": SUPPORTED_VERSION,
+        "kex": SUPPORTED_KEX,
+        "session_id": session_id,
+        "timestamp": timestamp,
+        "x25519_pub": x25519_pub_b64,
+        "kyber_ct": base64.b64encode(kyber_ct).decode("utf-8"),
+        "hkdf_salt": hkdf_salt_b64,
+        "nonce": base64.b64encode(nonce2).decode("utf-8"),
+        "double_ciphertext": base64.b64encode(double_ct).decode("utf-8")
     }
 
-    return envelope, inner["key"], eph_kyber_priv
+    return envelope
 
 # -----------------------------
 # HYBRID PQ DECRYPTION
 # -----------------------------
-def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager) -> tuple[str, str]:
-    """Decrypt a hybrid envelope using own X25519 + Kyber keys, verifying session metadata."""
+def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
+                   replay_cache: Optional[ReplayCache] = None,
+                   allowed_skew: int = 3600,
+                   replay_ttl: int = 3600) -> str:
     try:
-        # Extract fields
-        x25519_pub = x25519.X25519PublicKey.from_public_bytes(base64.b64decode(envelope["x25519_pub"]))
+        if replay_cache is None:
+            replay_cache = DEFAULT_REPLAY_CACHE
+
+        required_fields = ("version", "kex", "x25519_pub", "kyber_ct",
+                           "hkdf_salt", "nonce", "double_ciphertext",
+                           "session_id", "timestamp")
+        for f in required_fields:
+            if f not in envelope:
+                raise RuntimeError(f"Malformed envelope: missing field {f}.")
+
+        if envelope.get("version") != SUPPORTED_VERSION:
+            raise RuntimeError("Unsupported envelope version.")
+        if envelope.get("kex") != SUPPORTED_KEX:
+            raise RuntimeError("Unsupported key-exchange algorithm.")
+
+        session_id = envelope.get("session_id")
+        timestamp = int(envelope.get("timestamp"))
+
+        now = int(time.time())
+        if abs(now - timestamp) > allowed_skew:
+            raise RuntimeError("Message expired or potential replay detected.")
+
+        if replay_cache.is_replay(session_id):
+            raise RuntimeError("Replay detected: session_id already seen.")
+
+        x25519_pub = x25519.X25519PublicKey.from_public_bytes(
+            base64.b64decode(envelope["x25519_pub"])
+        )
         kyber_ct = base64.b64decode(envelope["kyber_ct"])
         hkdf_salt = base64.b64decode(envelope["hkdf_salt"])
         nonce2 = base64.b64decode(envelope["nonce"])
         double_ct = base64.b64decode(envelope["double_ciphertext"])
-        session_id = envelope.get("session_id")
-        timestamp = envelope.get("timestamp")
 
-        # Optionally validate timestamp/replay
-        if abs(int(time.time()) - timestamp) > 3600:  # 1h replay window
-            raise RuntimeError("Message expired or potential replay detected.")
-
-        # Shared secrets
         x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
         kyber_shared = kyber.decapsulate(kyber_ct, my_keys.kyber_priv)
 
-        # Hybrid key derivation
-        hkdf_info = f"session:{session_id},ts:{timestamp}".encode()
+        hkdf_info = _hkdf_info_bytes(session_id, timestamp)
         derived_key = HKDF(
             algorithm=hashes.SHA256(),
             length=32,
@@ -161,12 +259,21 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager) -> tuple[str, st
             backend=default_backend()
         ).derive(x25519_shared + kyber_shared)
 
-        # Decrypt outer AES
+        x25519_pub_b64 = envelope["x25519_pub"]
+        hkdf_salt_b64 = envelope["hkdf_salt"]
+        aad = _make_envelope_aad(
+            version=envelope.get("version", SUPPORTED_VERSION),
+            kex=envelope.get("kex", SUPPORTED_KEX),
+            session_id=session_id,
+            timestamp=timestamp,
+            x25519_pub_b64=x25519_pub_b64,
+            hkdf_salt_b64=hkdf_salt_b64
+        )
+
         aesgcm2 = AESGCM(derived_key)
-        inner_json = aesgcm2.decrypt(nonce2, double_ct, None)
+        inner_json = aesgcm2.decrypt(nonce2, double_ct, aad)
         inner = json.loads(inner_json.decode("utf-8"))
 
-        # Decrypt inner AES
         inner_key = base64.b64decode(inner["key"])
         inner_nonce = base64.b64decode(inner["nonce"])
         inner_ct = base64.b64decode(inner["ciphertext"])
@@ -174,19 +281,101 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager) -> tuple[str, st
         plaintext_bytes = aesgcm1.decrypt(inner_nonce, inner_ct, None)
         plaintext = plaintext_bytes.decode("utf-8")
 
-        return plaintext, inner["key"]
+        replay_cache.mark_seen(session_id, ttl=replay_ttl)
+        return plaintext
 
-    except Exception as e:
-        raise RuntimeError(f"Hybrid PQ decryption failed: {e}")
+    except Exception:
+        raise RuntimeError("Hybrid PQ decryption failed.")
 
 # -----------------------------
-# UTILITY: SAVE / LOAD KEYS
+# SAVE / LOAD KEYS
 # -----------------------------
-def save_keys(manager: HybridPQKeyManager, filename: str):
-    with open(filename, "w") as f:
-        json.dump(manager.export_keys(), f)
+def _derive_key_from_passphrase(passphrase: bytes, salt: bytes) -> bytes:
+    kdf = Scrypt(
+        salt=salt,
+        length=32,
+        n=2**14,
+        r=8,
+        p=1,
+        backend=default_backend()
+    )
+    return kdf.derive(passphrase)
 
-def load_keys(filename: str) -> HybridPQKeyManager:
-    with open(filename, "r") as f:
-        data = json.load(f)
-    return HybridPQKeyManager.import_keys(data)
+def _atomic_write_bytes(filename: str, data: bytes, mode: int = 0o600):
+    dirpath = os.path.dirname(os.path.abspath(filename)) or "."
+    fd, tmp_path = tempfile.mkstemp(dir=dirpath)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, filename)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+def save_keys(manager: HybridPQKeyManager, filename: str,
+              passphrase: Optional[str] = None, enforce_mode: bool = True):
+
+    exported_buf = manager.export_for_persistence()
+    try:
+        exported_bytes = bytes(exported_buf)
+
+        if passphrase is not None:
+            pass_b = passphrase.encode("utf-8")
+            salt = secrets.token_bytes(16)
+            key = _derive_key_from_passphrase(pass_b, salt)
+            aesgcm = AESGCM(key)
+            nonce = secrets.token_bytes(12)
+            ct = aesgcm.encrypt(nonce, exported_bytes, None)
+
+            payload = {
+                "encrypted": True,
+                "kdf": "scrypt",
+                "salt": base64.b64encode(salt).decode("utf-8"),
+                "nonce": base64.b64encode(nonce).decode("utf-8"),
+                "ciphertext": base64.b64encode(ct).decode("utf-8")
+            }
+
+            out = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            _atomic_write_bytes(filename, out, mode=0o600 if enforce_mode else 0o644)
+
+        else:
+            _atomic_write_bytes(filename, exported_bytes,
+                                mode=0o600 if enforce_mode else 0o644)
+
+    finally:
+        secure_wipe(exported_buf)
+        del exported_bytes
+
+def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyManager:
+    with open(filename, "rb") as f:
+        raw = f.read()
+
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise RuntimeError("Failed to parse key file.")
+
+    if isinstance(parsed, dict) and parsed.get("encrypted") is True:
+        if passphrase is None:
+            raise RuntimeError("Passphrase required to decrypt key file.")
+        if parsed.get("kdf") != "scrypt":
+            raise RuntimeError("Unsupported KDF in key file.")
+        salt = base64.b64decode(parsed["salt"])
+        nonce = base64.b64decode(parsed["nonce"])
+        ct = base64.b64decode(parsed["ciphertext"])
+        key = _derive_key_from_passphrase(passphrase.encode("utf-8"), salt)
+        aesgcm = AESGCM(key)
+        try:
+            decrypted = aesgcm.decrypt(nonce, ct, None)
+        except Exception:
+            raise RuntimeError("Failed to decrypt key file.")
+        data = json.loads(decrypted.decode("utf-8"))
+        return HybridPQKeyManager.import_keys(data)
+    else:
+        return HybridPQKeyManager.import_keys(parsed)
