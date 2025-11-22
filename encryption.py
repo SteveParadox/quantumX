@@ -166,6 +166,27 @@ class HybridPQKeyManager:
         }
         raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return bytearray(raw)
+        
+    def key_fingerprints(self) -> dict:
+        """
+        Return human-readable fingerprints for all public keys.
+        """
+        return {
+            "x25519": fingerprint_key(
+                self.x25519_pub.public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw
+                )
+            ),
+            "kyber": fingerprint_key(self.kyber_pub),
+            "ed25519": fingerprint_key(
+                self.ed25519_pub.public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw
+                )
+            )
+        }
+
 
 # -----------------------------
 # AES-GCM UTILS
@@ -438,9 +459,14 @@ def save_keys(manager: HybridPQKeyManager, filename: str,
             _atomic_write_bytes(filename, exported_bytes,
                                 mode=0o600 if enforce_mode else 0o644)
 
+        # 🔹 Print fingerprints after saving
+        fps = manager.key_fingerprints()
+        print(f"[SAVE] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
+
     finally:
         secure_wipe(exported_buf)
         del exported_bytes
+
 
 def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyManager:
     with open(filename, "rb") as f:
@@ -466,6 +492,12 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
         except Exception:
             raise RuntimeError("Failed to decrypt key file.")
         data = json.loads(decrypted.decode("utf-8"))
-        return HybridPQKeyManager.import_keys(data)
+        manager = HybridPQKeyManager.import_keys(data)
     else:
-        return HybridPQKeyManager.import_keys(parsed)
+        manager = HybridPQKeyManager.import_keys(parsed)
+
+    # 🔹 Print fingerprints after loading
+    fps = manager.key_fingerprints()
+    print(f"[LOAD] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
+
+    return manager
