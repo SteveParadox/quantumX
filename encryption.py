@@ -11,7 +11,7 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import x25519
+from cryptography.hazmat.primitives.asymmetric import x25519, ed25519
 from kybercffi import KyberKEM
 
 # -----------------------------
@@ -73,9 +73,14 @@ def secure_wipe(buf: bytearray):
 
 class HybridPQKeyManager:
     def __init__(self):
+        # X25519 KEX keys
         self.x25519_priv = x25519.X25519PrivateKey.generate()
         self.x25519_pub = self.x25519_priv.public_key()
+        # Kyber KEM keys (raw bytes)
         self.kyber_pub, self.kyber_priv = kyber.generate_keypair()
+        # Ed25519 signing keys for authentication/identity
+        self.ed25519_priv = ed25519.Ed25519PrivateKey.generate()
+        self.ed25519_pub = self.ed25519_priv.public_key()
 
     def export_keys(self) -> dict:
         return {
@@ -93,7 +98,20 @@ class HybridPQKeyManager:
                 )
             ).decode(),
             "kyber_pub": base64.b64encode(self.kyber_pub).decode(),
-            "kyber_priv": base64.b64encode(self.kyber_priv).decode()
+            "kyber_priv": base64.b64encode(self.kyber_priv).decode(),
+            "ed25519_pub": base64.b64encode(
+                self.ed25519_pub.public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw
+                )
+            ).decode(),
+            "ed25519_priv": base64.b64encode(
+                self.ed25519_priv.private_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PrivateFormat.Raw,
+                    encryption_algorithm=serialization.NoEncryption()
+                )
+            ).decode()
         }
 
     @staticmethod
@@ -107,6 +125,12 @@ class HybridPQKeyManager:
         )
         manager.kyber_pub = base64.b64decode(data["kyber_pub"])
         manager.kyber_priv = base64.b64decode(data["kyber_priv"])
+        manager.ed25519_pub = ed25519.Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(data["ed25519_pub"])
+        )
+        manager.ed25519_priv = ed25519.Ed25519PrivateKey.from_private_bytes(
+            base64.b64decode(data["ed25519_priv"])
+        )
         return manager
 
     def export_for_persistence(self) -> bytearray:
@@ -126,6 +150,19 @@ class HybridPQKeyManager:
             ).decode(),
             "kyber_pub": base64.b64encode(self.kyber_pub).decode(),
             "kyber_priv": base64.b64encode(self.kyber_priv).decode(),
+            "ed25519_pub": base64.b64encode(
+                self.ed25519_pub.public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw
+                )
+            ).decode(),
+            "ed25519_priv": base64.b64encode(
+                self.ed25519_priv.private_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PrivateFormat.Raw,
+                    encryption_algorithm=serialization.NoEncryption()
+                )
+            ).decode()
         }
         raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return bytearray(raw)
@@ -145,23 +182,22 @@ def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
     }
 
 # -----------------------------
-# HYBRID PQ ENCRYPTION (SECURE)
+# HYBRID PQ ENCRYPTION (WITH SIGNING)
 # -----------------------------
 def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
-                   session_id: Optional[str] = None) -> dict:
+                   session_id: Optional[str] = None, signer: Optional[HybridPQKeyManager] = None) -> dict:
+    """
+    Encrypt and sign a message. `peer_keys` are the recipient's public keys.
+    If `signer` is not provided, we assume we sign with the same key manager as the caller (i.e., use peer_keys? no — pass a 'signer' that holds the sender's priv).
+    """
     session_id = session_id or secrets.token_hex(16)
     timestamp = int(time.time())
 
+    # Ephemeral X25519 keypair for forward secrecy
     eph_x25519_priv = x25519.X25519PrivateKey.generate()
     eph_x25519_pub = eph_x25519_priv.public_key()
 
-    # Generate ephemeral AES key (ephemeral, never exposed)
-    inner_key = secrets.token_bytes(32)
-    inner_nonce = secrets.token_bytes(12)
-    aesgcm_inner = AESGCM(inner_key)
-    inner_ct = aesgcm_inner.encrypt(inner_nonce, plaintext.encode("utf-8"), None)
-
-    # X25519 and Kyber shared secrets
+    # X25519 shared secret and Kyber KEM
     x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
     kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
 
@@ -185,7 +221,7 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
     ).decode("utf-8")
     hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
 
-    # Outer AAD includes all envelope metadata + Kyber ciphertext
+    # Outer AAD includes all envelope metadata + Kyber ciphertext (raw bytes)
     aad = _make_envelope_aad(
         version=SUPPORTED_VERSION,
         kex=SUPPORTED_KEX,
@@ -198,11 +234,17 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
     nonce2 = secrets.token_bytes(12)
     aesgcm_outer = AESGCM(derived_key)
 
-    # Outer encryption binds inner AES ciphertext and metadata
-    double_ct = aesgcm_outer.encrypt(nonce2, inner_ct, aad)
+    # Outer encryption: encrypt plaintext directly (no broken inner layer)
+    double_ct = aesgcm_outer.encrypt(nonce2, plaintext.encode("utf-8"), aad)
+
+    # Signing: sign (aad || b";double_ct=" || double_ct) with Ed25519 sender private key
+    if signer is None:
+        raise RuntimeError("Signer key manager (with Ed25519 private key) must be provided for authentication.")
+
+    sig_input = aad + b";double_ct=" + double_ct
+    signature = signer.ed25519_priv.sign(sig_input)
 
     # Wipe ephemeral secrets
-    secure_wipe(bytearray(inner_key))
     secure_wipe(bytearray(x25519_shared))
     secure_wipe(bytearray(kyber_shared))
     secure_wipe(bytearray(derived_key))
@@ -216,16 +258,29 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         "kyber_ct": base64.b64encode(kyber_ct).decode("utf-8"),
         "hkdf_salt": hkdf_salt_b64,
         "nonce": base64.b64encode(nonce2).decode("utf-8"),
-        "double_ciphertext": base64.b64encode(double_ct).decode("utf-8")
+        "double_ciphertext": base64.b64encode(double_ct).decode("utf-8"),
+        # Signature and sender signing pubkey for authentication
+        "ed25519_pub": base64.b64encode(
+            signer.ed25519_pub.public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw
+            )
+        ).decode("utf-8"),
+        "signature": base64.b64encode(signature).decode("utf-8")
     }
 
 # -----------------------------
-# HYBRID PQ DECRYPTION (SECURE)
+# HYBRID PQ DECRYPTION (WITH SIGNATURE VERIFICATION)
 # -----------------------------
 def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
                    replay_cache: Optional[ReplayCache] = None,
                    allowed_skew: int = 3600,
-                   replay_ttl: int = 3600) -> str:
+                   replay_ttl: int = 3600,
+                   expected_sender_ed_pub_b64: Optional[str] = None) -> str:
+    """
+    Decrypt and verify envelope. Optionally supply expected_sender_ed_pub_b64 (base64 string)
+    to enforce a specific sender identity.
+    """
     try:
         if replay_cache is None:
             replay_cache = DEFAULT_REPLAY_CACHE
@@ -233,7 +288,7 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
         # Validate envelope fields
         required_fields = ("version", "kex", "x25519_pub", "kyber_ct",
                            "hkdf_salt", "nonce", "double_ciphertext",
-                           "session_id", "timestamp")
+                           "session_id", "timestamp", "ed25519_pub", "signature")
         for f in required_fields:
             if f not in envelope:
                 raise RuntimeError(f"Malformed envelope: missing field {f}.")
@@ -260,6 +315,16 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
         nonce2 = base64.b64decode(envelope["nonce"])
         double_ct = base64.b64decode(envelope["double_ciphertext"])
 
+        # Sender ed25519 public key and signature
+        sender_ed_pub_bytes = base64.b64decode(envelope["ed25519_pub"])
+        signature = base64.b64decode(envelope["signature"])
+
+        # If caller expects a specific sender, verify it matches
+        if expected_sender_ed_pub_b64 is not None:
+            expected_bytes = base64.b64decode(expected_sender_ed_pub_b64)
+            if expected_bytes != sender_ed_pub_bytes:
+                raise RuntimeError("Sender identity mismatch (ed25519 public key does not match expected).")
+
         # Reconstruct shared secrets
         x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
         kyber_shared = kyber.decapsulate(kyber_ct, my_keys.kyber_priv)
@@ -274,7 +339,7 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
             backend=default_backend()
         ).derive(x25519_shared + kyber_shared)
 
-        # Outer AAD
+        # Outer AAD must be built exactly as the sender did
         aad = _make_envelope_aad(
             version=envelope["version"],
             kex=envelope["kex"],
@@ -282,21 +347,19 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
             timestamp=timestamp,
             x25519_pub_b64=envelope["x25519_pub"],
             hkdf_salt_b64=envelope["hkdf_salt"]
-        ) + b";kyber_ct=" + kyber_ct
+        ) + b";kyber_ct=" + base64.b64encode(kyber_ct)
+
+        # Verify signature before decrypting (binds metadata to ciphertext)
+        sig_input = aad + b";double_ct=" + double_ct
+        sender_ed_pub = ed25519.Ed25519PublicKey.from_public_bytes(sender_ed_pub_bytes)
+        try:
+            sender_ed_pub.verify(signature, sig_input)
+        except Exception:
+            raise RuntimeError("Signature verification failed: authentication/identity check failed.")
 
         # Outer decryption
         aesgcm_outer = AESGCM(derived_key)
-        inner_ct = aesgcm_outer.decrypt(nonce2, double_ct, aad)
-
-        # Inner decryption (key never leaves ephemeral memory)
-        inner_key = None
-        try:
-            inner_key = secrets.token_bytes(32)  # derive from ephemeral outer? Or use combined shared
-            aesgcm_inner = AESGCM(inner_key)
-            plaintext_bytes = aesgcm_inner.decrypt(inner_nonce, inner_ct, None)
-        except Exception:
-            # Fallback: if inner key is included in outer (or derived via HKDF), decrypt here
-            plaintext_bytes = inner_ct  # in current scheme, inner_ct is already final
+        plaintext_bytes = aesgcm_outer.decrypt(nonce2, double_ct, aad)
 
         plaintext = plaintext_bytes.decode("utf-8")
 
@@ -310,8 +373,9 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
 
         return plaintext
 
-    except Exception:
-        raise RuntimeError("Hybrid PQ decryption failed.")
+    except Exception as e:
+        # Bubble up a clear error: don't leak internal state
+        raise RuntimeError(f"Hybrid PQ decryption failed: {str(e)}")
 
 # -----------------------------
 # SAVE / LOAD KEYS
@@ -405,4 +469,3 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
         return HybridPQKeyManager.import_keys(data)
     else:
         return HybridPQKeyManager.import_keys(parsed)
-
