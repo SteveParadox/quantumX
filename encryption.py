@@ -209,7 +209,7 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
                    session_id: Optional[str] = None, signer: Optional[HybridPQKeyManager] = None) -> dict:
     """
     Encrypt and sign a message. `peer_keys` are the recipient's public keys.
-    If `signer` is not provided, we assume we sign with the same key manager as the caller (i.e., use peer_keys? no — pass a 'signer' that holds the sender's priv).
+    Includes sender Ed25519 fingerprint for quick human verification.
     """
     session_id = session_id or secrets.token_hex(16)
     timestamp = int(time.time())
@@ -255,7 +255,7 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
     nonce2 = secrets.token_bytes(12)
     aesgcm_outer = AESGCM(derived_key)
 
-    # Outer encryption: encrypt plaintext directly (no broken inner layer)
+    # Outer encryption: encrypt plaintext directly
     double_ct = aesgcm_outer.encrypt(nonce2, plaintext.encode("utf-8"), aad)
 
     # Signing: sign (aad || b";double_ct=" || double_ct) with Ed25519 sender private key
@@ -264,6 +264,13 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
 
     sig_input = aad + b";double_ct=" + double_ct
     signature = signer.ed25519_priv.sign(sig_input)
+
+    # Compute sender Ed25519 fingerprint
+    ed25519_pub_bytes = signer.ed25519_pub.public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw
+    )
+    ed25519_fp = fingerprint_key(ed25519_pub_bytes)
 
     # Wipe ephemeral secrets
     secure_wipe(bytearray(x25519_shared))
@@ -281,14 +288,11 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         "nonce": base64.b64encode(nonce2).decode("utf-8"),
         "double_ciphertext": base64.b64encode(double_ct).decode("utf-8"),
         # Signature and sender signing pubkey for authentication
-        "ed25519_pub": base64.b64encode(
-            signer.ed25519_pub.public_bytes(
-                encoding=serialization.Encoding.Raw,
-                format=serialization.PublicFormat.Raw
-            )
-        ).decode("utf-8"),
-        "signature": base64.b64encode(signature).decode("utf-8")
+        "ed25519_pub": base64.b64encode(ed25519_pub_bytes).decode("utf-8"),
+        "signature": base64.b64encode(signature).decode("utf-8"),
+        "ed25519_fingerprint": ed25519_fp  # 🔹 Added fingerprint
     }
+
 
 # -----------------------------
 # HYBRID PQ DECRYPTION (WITH SIGNATURE VERIFICATION)
@@ -501,3 +505,4 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
     print(f"[LOAD] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
 
     return manager
+
