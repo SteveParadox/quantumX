@@ -301,10 +301,15 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
                    replay_cache: Optional[ReplayCache] = None,
                    allowed_skew: int = 3600,
                    replay_ttl: int = 3600,
-                   expected_sender_ed_pub_b64: Optional[str] = None) -> str:
+                   expected_sender_ed_pub_b64: Optional[str] = None,
+                   verify_fingerprint: bool = False) -> tuple[str, str]:
     """
-    Decrypt and verify envelope. Optionally supply expected_sender_ed_pub_b64 (base64 string)
-    to enforce a specific sender identity.
+    Decrypt and verify envelope.
+    Returns (plaintext, sender_ed25519_fingerprint).
+
+    Optionally:
+    - Supply expected_sender_ed_pub_b64 (base64 string) to enforce a specific sender.
+    - Set verify_fingerprint=True to check the fingerprint against the sender pubkey.
     """
     try:
         if replay_cache is None:
@@ -344,7 +349,7 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
         sender_ed_pub_bytes = base64.b64decode(envelope["ed25519_pub"])
         signature = base64.b64decode(envelope["signature"])
 
-        # If caller expects a specific sender, verify it matches
+        # Optional: verify sender matches expected
         if expected_sender_ed_pub_b64 is not None:
             expected_bytes = base64.b64decode(expected_sender_ed_pub_b64)
             if expected_bytes != sender_ed_pub_bytes:
@@ -374,7 +379,7 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
             hkdf_salt_b64=envelope["hkdf_salt"]
         ) + b";kyber_ct=" + base64.b64encode(kyber_ct)
 
-        # Verify signature before decrypting (binds metadata to ciphertext)
+        # Verify signature before decrypting
         sig_input = aad + b";double_ct=" + double_ct
         sender_ed_pub = ed25519.Ed25519PublicKey.from_public_bytes(sender_ed_pub_bytes)
         try:
@@ -382,10 +387,15 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
         except Exception:
             raise RuntimeError("Signature verification failed: authentication/identity check failed.")
 
+        # Compute human-readable fingerprint
+        sender_fp = fingerprint_key(sender_ed_pub_bytes)
+        if verify_fingerprint:
+            if envelope.get("ed25519_fingerprint") != sender_fp:
+                raise RuntimeError("Fingerprint mismatch detected.")
+
         # Outer decryption
         aesgcm_outer = AESGCM(derived_key)
         plaintext_bytes = aesgcm_outer.decrypt(nonce2, double_ct, aad)
-
         plaintext = plaintext_bytes.decode("utf-8")
 
         # Mark session_id seen
@@ -396,11 +406,11 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
         secure_wipe(bytearray(kyber_shared))
         secure_wipe(bytearray(derived_key))
 
-        return plaintext
+        return plaintext, sender_fp
 
     except Exception as e:
-        # Bubble up a clear error: don't leak internal state
         raise RuntimeError(f"Hybrid PQ decryption failed: {str(e)}")
+
 
 # -----------------------------
 # SAVE / LOAD KEYS
@@ -505,4 +515,5 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
     print(f"[LOAD] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
 
     return manager
+
 
