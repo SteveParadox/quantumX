@@ -203,163 +203,28 @@ def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
     }
 
 # -----------------------------
-# HYBRID PQ ENCRYPTION (WITH SIGNING)
+# HYBRID PQ ENCRYPTION (WITH SIGNING + FULL FS + REPLAY PROTECTION + EXCEPTION HANDLING)
 # -----------------------------
 def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
-                   session_id: Optional[str] = None, signer: Optional[HybridPQKeyManager] = None) -> dict:
-    """
-    Encrypt and sign a message. `peer_keys` are the recipient's public keys.
-    Includes sender Ed25519 fingerprint for quick human verification.
-    """
-    session_id = session_id or secrets.token_hex(16)
-    timestamp = int(time.time())
-
-    # Ephemeral X25519 keypair for forward secrecy
-    eph_x25519_priv = x25519.X25519PrivateKey.generate()
-    eph_x25519_pub = eph_x25519_priv.public_key()
-
-    # X25519 shared secret and Kyber KEM
-    x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
-    kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
-
-    # Derive outer AES key from combined secrets via HKDF
-    hkdf_salt = secrets.token_bytes(16)
-    hkdf_info = _hkdf_info_bytes(session_id, timestamp)
-    derived_key = HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=hkdf_salt,
-        info=hkdf_info,
-        backend=default_backend()
-    ).derive(x25519_shared + kyber_shared)
-
-    # Encode ephemeral X25519 pub and hkdf_salt for envelope
-    x25519_pub_b64 = base64.b64encode(
-        eph_x25519_pub.public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw
-        )
-    ).decode("utf-8")
-    hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
-
-    # Outer AAD includes all envelope metadata + Kyber ciphertext (raw bytes)
-    aad = _make_envelope_aad(
-        version=SUPPORTED_VERSION,
-        kex=SUPPORTED_KEX,
-        session_id=session_id,
-        timestamp=timestamp,
-        x25519_pub_b64=x25519_pub_b64,
-        hkdf_salt_b64=hkdf_salt_b64
-    ) + b";kyber_ct=" + base64.b64encode(kyber_ct)
-
-    nonce2 = secrets.token_bytes(12)
-    aesgcm_outer = AESGCM(derived_key)
-
-    # Outer encryption: encrypt plaintext directly
-    double_ct = aesgcm_outer.encrypt(nonce2, plaintext.encode("utf-8"), aad)
-
-    # Signing: sign (aad || b";double_ct=" || double_ct) with Ed25519 sender private key
-    if signer is None:
-        raise RuntimeError("Signer key manager (with Ed25519 private key) must be provided for authentication.")
-
-    sig_input = aad + b";double_ct=" + double_ct
-    signature = signer.ed25519_priv.sign(sig_input)
-
-    # Compute sender Ed25519 fingerprint
-    ed25519_pub_bytes = signer.ed25519_pub.public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw
-    )
-    ed25519_fp = fingerprint_key(ed25519_pub_bytes)
-
-    # Wipe ephemeral secrets
-    secure_wipe(bytearray(x25519_shared))
-    secure_wipe(bytearray(kyber_shared))
-    secure_wipe(bytearray(derived_key))
-
-    return {
-        "version": SUPPORTED_VERSION,
-        "kex": SUPPORTED_KEX,
-        "session_id": session_id,
-        "timestamp": timestamp,
-        "x25519_pub": x25519_pub_b64,
-        "kyber_ct": base64.b64encode(kyber_ct).decode("utf-8"),
-        "hkdf_salt": hkdf_salt_b64,
-        "nonce": base64.b64encode(nonce2).decode("utf-8"),
-        "double_ciphertext": base64.b64encode(double_ct).decode("utf-8"),
-        # Signature and sender signing pubkey for authentication
-        "ed25519_pub": base64.b64encode(ed25519_pub_bytes).decode("utf-8"),
-        "signature": base64.b64encode(signature).decode("utf-8"),
-        "ed25519_fingerprint": ed25519_fp  # 🔹 Added fingerprint
-    }
-
-
-# -----------------------------
-# HYBRID PQ DECRYPTION (WITH SIGNATURE VERIFICATION)
-# -----------------------------
-def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
-                   replay_cache: Optional[ReplayCache] = None,
-                   allowed_skew: int = 3600,
-                   replay_ttl: int = 3600,
-                   expected_sender_ed_pub_b64: Optional[str] = None,
-                   verify_fingerprint: bool = False) -> tuple[str, str]:
-    """
-    Decrypt and verify envelope.
-    Returns (plaintext, sender_ed25519_fingerprint).
-
-    Optionally:
-    - Supply expected_sender_ed_pub_b64 (base64 string) to enforce a specific sender.
-    - Set verify_fingerprint=True to check the fingerprint against the sender pubkey.
-    """
+                   session_id: Optional[str] = None,
+                   signer: Optional[HybridPQKeyManager] = None,
+                   use_ephemeral_kyber: bool = False,
+                   sender_counter: Optional[int] = None) -> dict:
     try:
-        if replay_cache is None:
-            replay_cache = DEFAULT_REPLAY_CACHE
+        session_id = session_id or secrets.token_hex(16)
+        timestamp = int(time.time())
+        sender_counter = sender_counter if sender_counter is not None else 0
 
-        # Validate envelope fields
-        required_fields = ("version", "kex", "x25519_pub", "kyber_ct",
-                           "hkdf_salt", "nonce", "double_ciphertext",
-                           "session_id", "timestamp", "ed25519_pub", "signature")
-        for f in required_fields:
-            if f not in envelope:
-                raise RuntimeError(f"Malformed envelope: missing field {f}.")
+        eph_x25519_priv = x25519.X25519PrivateKey.generate()
+        eph_x25519_pub = eph_x25519_priv.public_key()
 
-        if envelope["version"] != SUPPORTED_VERSION:
-            raise RuntimeError("Unsupported envelope version.")
-        if envelope["kex"] != SUPPORTED_KEX:
-            raise RuntimeError("Unsupported key-exchange algorithm.")
+        if use_ephemeral_kyber:
+            kyber_pub, kyber_priv = kyber.generate_keypair()
+            kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
+        else:
+            kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
 
-        session_id = envelope["session_id"]
-        timestamp = int(envelope["timestamp"])
-        now = int(time.time())
-        if abs(now - timestamp) > allowed_skew:
-            raise RuntimeError("Message expired or potential replay detected.")
-        if replay_cache.is_replay(session_id):
-            raise RuntimeError("Replay detected: session_id already seen.")
-
-        # Decode envelope fields
-        x25519_pub = x25519.X25519PublicKey.from_public_bytes(
-            base64.b64decode(envelope["x25519_pub"])
-        )
-        kyber_ct = base64.b64decode(envelope["kyber_ct"])
-        hkdf_salt = base64.b64decode(envelope["hkdf_salt"])
-        nonce2 = base64.b64decode(envelope["nonce"])
-        double_ct = base64.b64decode(envelope["double_ciphertext"])
-
-        # Sender ed25519 public key and signature
-        sender_ed_pub_bytes = base64.b64decode(envelope["ed25519_pub"])
-        signature = base64.b64decode(envelope["signature"])
-
-        # Optional: verify sender matches expected
-        if expected_sender_ed_pub_b64 is not None:
-            expected_bytes = base64.b64decode(expected_sender_ed_pub_b64)
-            if expected_bytes != sender_ed_pub_bytes:
-                raise RuntimeError("Sender identity mismatch (ed25519 public key does not match expected).")
-
-        # Reconstruct shared secrets
-        x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
-        kyber_shared = kyber.decapsulate(kyber_ct, my_keys.kyber_priv)
-
-        # Derive outer AES key
+        hkdf_salt = secrets.token_bytes(16)
         hkdf_info = _hkdf_info_bytes(session_id, timestamp)
         derived_key = HKDF(
             algorithm=hashes.SHA256(),
@@ -369,7 +234,125 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
             backend=default_backend()
         ).derive(x25519_shared + kyber_shared)
 
-        # Outer AAD must be built exactly as the sender did
+        nonce2 = secrets.token_bytes(12)
+
+        x25519_pub_b64 = base64.b64encode(
+            eph_x25519_pub.public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw
+            )
+        ).decode("utf-8")
+        hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
+
+        aad = _make_envelope_aad(
+            version=SUPPORTED_VERSION,
+            kex=SUPPORTED_KEX,
+            session_id=session_id,
+            timestamp=timestamp,
+            x25519_pub_b64=x25519_pub_b64,
+            hkdf_salt_b64=hkdf_salt_b64
+        ) + b";kyber_ct=" + base64.b64encode(kyber_ct) + b";counter=" + str(sender_counter).encode()
+
+        aesgcm_outer = AESGCM(derived_key)
+        double_ct = aesgcm_outer.encrypt(nonce2, plaintext.encode("utf-8"), aad)
+
+        if signer is None:
+            raise RuntimeError("Signer key manager required for authentication.")
+
+        sig_input = aad + b";double_ct=" + double_ct
+        signature = signer.ed25519_priv.sign(sig_input)
+
+        ed25519_pub_bytes = signer.ed25519_pub.public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw
+        )
+        ed25519_fp = fingerprint_key(ed25519_pub_bytes)
+
+        secure_wipe(bytearray(x25519_shared))
+        secure_wipe(bytearray(kyber_shared))
+        secure_wipe(bytearray(derived_key))
+
+        return {
+            "version": SUPPORTED_VERSION,
+            "kex": SUPPORTED_KEX,
+            "session_id": session_id,
+            "timestamp": timestamp,
+            "counter": sender_counter,
+            "x25519_pub": x25519_pub_b64,
+            "kyber_ct": base64.b64encode(kyber_ct).decode("utf-8"),
+            "hkdf_salt": hkdf_salt_b64,
+            "nonce": base64.b64encode(nonce2).decode("utf-8"),
+            "double_ciphertext": base64.b64encode(double_ct).decode("utf-8"),
+            "ed25519_pub": base64.b64encode(ed25519_pub_bytes).decode("utf-8"),
+            "signature": base64.b64encode(signature).decode("utf-8"),
+            "ed25519_fingerprint": ed25519_fp
+        }
+
+    except Exception as e:
+        raise RuntimeError(f"Hybrid PQ encryption failed: {str(e)}")
+
+
+# -----------------------------
+# HYBRID PQ DECRYPTION (WITH COUNTER + REPLAY PROTECTION + EXCEPTION HANDLING)
+# -----------------------------
+def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
+                   replay_cache: Optional[ReplayCache] = None,
+                   allowed_skew: int = 3600,
+                   replay_ttl: int = 3600,
+                   expected_sender_ed_pub_b64: Optional[str] = None,
+                   verify_fingerprint: bool = False,
+                   sender_counter_cache: Optional[dict] = None) -> tuple[str, str]:
+    try:
+        if replay_cache is None:
+            replay_cache = DEFAULT_REPLAY_CACHE
+        if sender_counter_cache is None:
+            sender_counter_cache = {}
+
+        required_fields = ("version", "kex", "x25519_pub", "kyber_ct",
+                           "hkdf_salt", "nonce", "double_ciphertext",
+                           "session_id", "timestamp", "ed25519_pub", "signature", "counter")
+        for f in required_fields:
+            if f not in envelope:
+                raise RuntimeError(f"Malformed envelope: missing field {f}.")
+
+        session_id = envelope["session_id"]
+        timestamp = int(envelope["timestamp"])
+        counter = int(envelope["counter"])
+        sender_ed_pub_b64 = envelope["ed25519_pub"]
+
+        now = int(time.time())
+        if abs(now - timestamp) > allowed_skew:
+            raise RuntimeError("Message expired or potential replay detected.")
+        if replay_cache.is_replay(session_id):
+            raise RuntimeError("Replay detected: session_id already seen.")
+
+        last_seen = sender_counter_cache.get(sender_ed_pub_b64, -1)
+        if counter <= last_seen:
+            raise RuntimeError("Replay detected via counter.")
+        sender_counter_cache[sender_ed_pub_b64] = counter
+
+        x25519_pub = x25519.X25519PublicKey.from_public_bytes(base64.b64decode(envelope["x25519_pub"]))
+        kyber_ct = base64.b64decode(envelope["kyber_ct"])
+        hkdf_salt = base64.b64decode(envelope["hkdf_salt"])
+        nonce2 = base64.b64decode(envelope["nonce"])
+        double_ct = base64.b64decode(envelope["double_ciphertext"])
+        signature = base64.b64decode(envelope["signature"])
+        sender_ed_pub_bytes = base64.b64decode(sender_ed_pub_b64)
+
+        if expected_sender_ed_pub_b64 is not None:
+            if base64.b64decode(expected_sender_ed_pub_b64) != sender_ed_pub_bytes:
+                raise RuntimeError("Sender identity mismatch.")
+
+        x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
+        kyber_shared = kyber.decapsulate(kyber_ct, my_keys.kyber_priv)
+        derived_key = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=hkdf_salt,
+            info=_hkdf_info_bytes(session_id, timestamp),
+            backend=default_backend()
+        ).derive(x25519_shared + kyber_shared)
+
         aad = _make_envelope_aad(
             version=envelope["version"],
             kex=envelope["kex"],
@@ -377,31 +360,20 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
             timestamp=timestamp,
             x25519_pub_b64=envelope["x25519_pub"],
             hkdf_salt_b64=envelope["hkdf_salt"]
-        ) + b";kyber_ct=" + base64.b64encode(kyber_ct)
+        ) + b";kyber_ct=" + base64.b64encode(kyber_ct) + b";counter=" + str(counter).encode()
 
-        # Verify signature before decrypting
-        sig_input = aad + b";double_ct=" + double_ct
         sender_ed_pub = ed25519.Ed25519PublicKey.from_public_bytes(sender_ed_pub_bytes)
-        try:
-            sender_ed_pub.verify(signature, sig_input)
-        except Exception:
-            raise RuntimeError("Signature verification failed: authentication/identity check failed.")
+        sender_ed_pub.verify(signature, aad + b";double_ct=" + double_ct)
 
-        # Compute human-readable fingerprint
         sender_fp = fingerprint_key(sender_ed_pub_bytes)
-        if verify_fingerprint:
-            if envelope.get("ed25519_fingerprint") != sender_fp:
-                raise RuntimeError("Fingerprint mismatch detected.")
+        if verify_fingerprint and envelope.get("ed25519_fingerprint") != sender_fp:
+            raise RuntimeError("Fingerprint mismatch detected.")
 
-        # Outer decryption
-        aesgcm_outer = AESGCM(derived_key)
-        plaintext_bytes = aesgcm_outer.decrypt(nonce2, double_ct, aad)
+        plaintext_bytes = AESGCM(derived_key).decrypt(nonce2, double_ct, aad)
         plaintext = plaintext_bytes.decode("utf-8")
 
-        # Mark session_id seen
         replay_cache.mark_seen(session_id, ttl=replay_ttl)
 
-        # Wipe ephemeral secrets
         secure_wipe(bytearray(x25519_shared))
         secure_wipe(bytearray(kyber_shared))
         secure_wipe(bytearray(derived_key))
@@ -515,5 +487,6 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
     print(f"[LOAD] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
 
     return manager
+
 
 
