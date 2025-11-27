@@ -190,7 +190,7 @@ def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
 def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
                    session_id: Optional[str] = None,
                    signer: Optional[HybridPQKeyManager] = None,
-                   use_ephemeral_kyber: bool = False,
+                   use_ephemeral_kyber: bool = True,  
                    sender_counter: Optional[int] = None) -> dict:
     try:
         session_id = session_id or secrets.token_hex(16)
@@ -204,11 +204,8 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
 
         # Kyber shared
-        if use_ephemeral_kyber:
-            eph_kem = oqs.KeyEncapsulation("Kyber768")
-            kyber_ct, kyber_shared = eph_kem.encap_secret(peer_keys.kyber_pub)
-        else:
-            kyber_ct, kyber_shared = peer_keys.encapsulate(peer_keys.kyber_pub)
+        eph_kem = oqs.KeyEncapsulation("Kyber768")
+        kyber_ct, kyber_shared = eph_kem.encap_secret(peer_keys.kyber_pub)
 
         # Derive AES key
         hkdf_salt = secrets.token_bytes(16)
@@ -452,3 +449,4 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
 
     data = json.loads(exported_bytes.decode("utf-8"))
     return HybridPQKeyManager.import_keys(data)
+
