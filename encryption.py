@@ -12,19 +12,16 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import x25519, ed25519
-from kybercffi import KyberKEM
+import oqs
 
 # -----------------------------
 # CONFIG / PQ SETTINGS
 # -----------------------------
-KYBER_SECURITY_LEVEL = 5
-kyber = KyberKEM.create(security_level=KYBER_SECURITY_LEVEL)
-
 SUPPORTED_VERSION = "2.1"
 SUPPORTED_KEX = "x25519-kyber"
 
 # -----------------------------
-# NEW HELPERS / REPLAY CACHE
+# HELPERS / REPLAY CACHE
 # -----------------------------
 def _hkdf_info_bytes(session_id: str, timestamp: int) -> bytes:
     ts_bytes = int(timestamp).to_bytes(8, "big")
@@ -71,16 +68,34 @@ def secure_wipe(buf: bytearray):
     for i in range(len(buf)):
         buf[i] = 0
 
+def fingerprint_key(pub_bytes: bytes) -> str:
+    h = hashes.Hash(hashes.SHA256(), backend=default_backend())
+    h.update(pub_bytes)
+    return h.finalize().hex()
+
 class HybridPQKeyManager:
     def __init__(self):
         # X25519 KEX keys
         self.x25519_priv = x25519.X25519PrivateKey.generate()
         self.x25519_pub = self.x25519_priv.public_key()
-        # Kyber KEM keys (raw bytes)
-        self.kyber_pub, self.kyber_priv = kyber.generate_keypair()
-        # Ed25519 signing keys for authentication/identity
+
+        # OQS Kyber KEM
+        self.oqs_kem = oqs.KeyEncapsulation("Kyber768")
+        self.kyber_pub = self.oqs_kem.generate_keypair()
+        self.kyber_priv = self.oqs_kem.export_secret_key()
+
+        # Ed25519 signing keys
         self.ed25519_priv = ed25519.Ed25519PrivateKey.generate()
         self.ed25519_pub = self.ed25519_priv.public_key()
+
+    def encapsulate(self, peer_pub: bytes) -> tuple[bytes, bytes]:
+        with oqs.KeyEncapsulation("Kyber768") as kem:
+            ct, shared_secret = kem.encap_secret(peer_pub)
+            return ct, shared_secret
+
+    def decapsulate(self, ct: bytes) -> bytes:
+        with oqs.KeyEncapsulation("Kyber768", secret_key=self.kyber_priv) as kem:
+            return kem.decap_secret(ct)
 
     def export_keys(self) -> dict:
         return {
@@ -134,43 +149,11 @@ class HybridPQKeyManager:
         return manager
 
     def export_for_persistence(self) -> bytearray:
-        data = {
-            "x25519_priv": base64.b64encode(
-                self.x25519_priv.private_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PrivateFormat.Raw,
-                    encryption_algorithm=serialization.NoEncryption()
-                )
-            ).decode(),
-            "x25519_pub": base64.b64encode(
-                self.x25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            ).decode(),
-            "kyber_pub": base64.b64encode(self.kyber_pub).decode(),
-            "kyber_priv": base64.b64encode(self.kyber_priv).decode(),
-            "ed25519_pub": base64.b64encode(
-                self.ed25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            ).decode(),
-            "ed25519_priv": base64.b64encode(
-                self.ed25519_priv.private_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PrivateFormat.Raw,
-                    encryption_algorithm=serialization.NoEncryption()
-                )
-            ).decode()
-        }
+        data = self.export_keys()
         raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return bytearray(raw)
-        
+
     def key_fingerprints(self) -> dict:
-        """
-        Return human-readable fingerprints for all public keys.
-        """
         return {
             "x25519": fingerprint_key(
                 self.x25519_pub.public_bytes(
@@ -187,7 +170,6 @@ class HybridPQKeyManager:
             )
         }
 
-
 # -----------------------------
 # AES-GCM UTILS
 # -----------------------------
@@ -203,7 +185,7 @@ def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
     }
 
 # -----------------------------
-# HYBRID PQ ENCRYPTION (WITH SIGNING + FULL FS + REPLAY PROTECTION + EXCEPTION HANDLING)
+# HYBRID PQ ENCRYPTION
 # -----------------------------
 def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
                    session_id: Optional[str] = None,
@@ -218,12 +200,17 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         eph_x25519_priv = x25519.X25519PrivateKey.generate()
         eph_x25519_pub = eph_x25519_priv.public_key()
 
-        if use_ephemeral_kyber:
-            kyber_pub, kyber_priv = kyber.generate_keypair()
-            kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
-        else:
-            kyber_ct, kyber_shared = kyber.encapsulate(peer_keys.kyber_pub)
+        # X25519 shared
+        x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
 
+        # Kyber shared
+        if use_ephemeral_kyber:
+            eph_kem = oqs.KeyEncapsulation("Kyber768")
+            kyber_ct, kyber_shared = eph_kem.encap_secret(peer_keys.kyber_pub)
+        else:
+            kyber_ct, kyber_shared = peer_keys.encapsulate(peer_keys.kyber_pub)
+
+        # Derive AES key
         hkdf_salt = secrets.token_bytes(16)
         hkdf_info = _hkdf_info_bytes(session_id, timestamp)
         derived_key = HKDF(
@@ -235,7 +222,6 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
         ).derive(x25519_shared + kyber_shared)
 
         nonce2 = secrets.token_bytes(12)
-
         x25519_pub_b64 = base64.b64encode(
             eph_x25519_pub.public_bytes(
                 encoding=serialization.Encoding.Raw,
@@ -243,7 +229,6 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
             )
         ).decode("utf-8")
         hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
-
         aad = _make_envelope_aad(
             version=SUPPORTED_VERSION,
             kex=SUPPORTED_KEX,
@@ -253,11 +238,10 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
             hkdf_salt_b64=hkdf_salt_b64
         ) + b";kyber_ct=" + base64.b64encode(kyber_ct) + b";counter=" + str(sender_counter).encode()
 
-        aesgcm_outer = AESGCM(derived_key)
-        double_ct = aesgcm_outer.encrypt(nonce2, plaintext.encode("utf-8"), aad)
+        double_ct = AESGCM(derived_key).encrypt(nonce2, plaintext.encode("utf-8"), aad)
 
         if signer is None:
-            raise RuntimeError("Signer key manager required for authentication.")
+            raise RuntimeError("Signer required for authentication.")
 
         sig_input = aad + b";double_ct=" + double_ct
         signature = signer.ed25519_priv.sign(sig_input)
@@ -291,9 +275,8 @@ def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
     except Exception as e:
         raise RuntimeError(f"Hybrid PQ encryption failed: {str(e)}")
 
-
 # -----------------------------
-# HYBRID PQ DECRYPTION (WITH COUNTER + REPLAY PROTECTION + EXCEPTION HANDLING)
+# HYBRID PQ DECRYPTION
 # -----------------------------
 def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
                    replay_cache: Optional[ReplayCache] = None,
@@ -344,7 +327,8 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
                 raise RuntimeError("Sender identity mismatch.")
 
         x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
-        kyber_shared = kyber.decapsulate(kyber_ct, my_keys.kyber_priv)
+        kyber_shared = my_keys.decapsulate(kyber_ct)
+
         derived_key = HKDF(
             algorithm=hashes.SHA256(),
             length=32,
@@ -383,7 +367,6 @@ def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
     except Exception as e:
         raise RuntimeError(f"Hybrid PQ decryption failed: {str(e)}")
 
-
 # -----------------------------
 # SAVE / LOAD KEYS
 # -----------------------------
@@ -417,11 +400,9 @@ def _atomic_write_bytes(filename: str, data: bytes, mode: int = 0o600):
 
 def save_keys(manager: HybridPQKeyManager, filename: str,
               passphrase: Optional[str] = None, enforce_mode: bool = True):
-
     exported_buf = manager.export_for_persistence()
     try:
         exported_bytes = bytes(exported_buf)
-
         if passphrase is not None:
             pass_b = passphrase.encode("utf-8")
             salt = secrets.token_bytes(16)
@@ -437,27 +418,20 @@ def save_keys(manager: HybridPQKeyManager, filename: str,
                 "nonce": base64.b64encode(nonce).decode("utf-8"),
                 "ciphertext": base64.b64encode(ct).decode("utf-8")
             }
-
             out = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             _atomic_write_bytes(filename, out, mode=0o600 if enforce_mode else 0o644)
-
         else:
             _atomic_write_bytes(filename, exported_bytes,
                                 mode=0o600 if enforce_mode else 0o644)
-
-        # 🔹 Print fingerprints after saving
         fps = manager.key_fingerprints()
         print(f"[SAVE] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
-
     finally:
         secure_wipe(exported_buf)
         del exported_bytes
 
-
 def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyManager:
     with open(filename, "rb") as f:
         raw = f.read()
-
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except Exception:
@@ -467,26 +441,14 @@ def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyMan
         if passphrase is None:
             raise RuntimeError("Passphrase required to decrypt key file.")
         if parsed.get("kdf") != "scrypt":
-            raise RuntimeError("Unsupported KDF in key file.")
+            raise RuntimeError("Unsupported KDF.")
         salt = base64.b64decode(parsed["salt"])
         nonce = base64.b64decode(parsed["nonce"])
         ct = base64.b64decode(parsed["ciphertext"])
         key = _derive_key_from_passphrase(passphrase.encode("utf-8"), salt)
-        aesgcm = AESGCM(key)
-        try:
-            decrypted = aesgcm.decrypt(nonce, ct, None)
-        except Exception:
-            raise RuntimeError("Failed to decrypt key file.")
-        data = json.loads(decrypted.decode("utf-8"))
-        manager = HybridPQKeyManager.import_keys(data)
+        exported_bytes = AESGCM(key).decrypt(nonce, ct, None)
     else:
-        manager = HybridPQKeyManager.import_keys(parsed)
+        exported_bytes = raw
 
-    # 🔹 Print fingerprints after loading
-    fps = manager.key_fingerprints()
-    print(f"[LOAD] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
-
-    return manager
-
-
-
+    data = json.loads(exported_bytes.decode("utf-8"))
+    return HybridPQKeyManager.import_keys(data)
