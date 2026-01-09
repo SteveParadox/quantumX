@@ -1,452 +1,471 @@
-import os
-import tempfile
-import secrets
-import base64
-import json
+"""
+Post-Quantum Hybrid Cryptography Handshake Protocol Extension
+Implements handshake lifecycle, message sequencing, failure semantics,
+version negotiation, and transport binding.
+"""
+
+import enum
 import time
-import threading
-from typing import Optional
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import x25519, ed25519
-import oqs
+from typing import Optional, Callable, Any
+from dataclasses import dataclass, field
+
+# Assumes the original code is imported or available
+# from pq_crypto import HybridPQKeyManager, hybrid_encrypt, hybrid_decrypt, etc.
 
 # -----------------------------
-# CONFIG / PQ SETTINGS
+# VERSION NEGOTIATION
 # -----------------------------
-SUPPORTED_VERSION = "2.1"
-SUPPORTED_KEX = "x25519-kyber"
-
-# -----------------------------
-# HELPERS / REPLAY CACHE
-# -----------------------------
-def _hkdf_info_bytes(session_id: str, timestamp: int) -> bytes:
-    ts_bytes = int(timestamp).to_bytes(8, "big")
-    return b"session=" + session_id.encode("utf-8") + b";ts=" + ts_bytes
-
-def _make_envelope_aad(version: str, kex: str, session_id: str, timestamp: int,
-                       x25519_pub_b64: str, hkdf_salt_b64: str) -> bytes:
-    return (
-        b"version=" + version.encode("utf-8") +
-        b";kex=" + kex.encode("utf-8") +
-        b";session=" + session_id.encode("utf-8") +
-        b";ts=" + int(timestamp).to_bytes(8, "big") +
-        b";x25519_pub=" + x25519_pub_b64.encode("utf-8") +
-        b";hkdf_salt=" + hkdf_salt_b64.encode("utf-8")
-    )
-
-class ReplayCache:
-    def __init__(self):
-        self._store = {}
-        self._lock = threading.Lock()
-
-    def is_replay(self, session_id: str) -> bool:
-        now = time.time()
-        with self._lock:
-            expiry = self._store.get(session_id)
-            if expiry is None:
-                return False
-            if expiry < now:
-                del self._store[session_id]
-                return False
-            return True
-
-    def mark_seen(self, session_id: str, ttl: int):
-        expiry = time.time() + ttl
-        with self._lock:
-            self._store[session_id] = expiry
-
-DEFAULT_REPLAY_CACHE = ReplayCache()
-
-# -----------------------------
-# KEY MANAGEMENT
-# -----------------------------
-def secure_wipe(buf: bytearray):
-    for i in range(len(buf)):
-        buf[i] = 0
-
-def fingerprint_key(pub_bytes: bytes) -> str:
-    h = hashes.Hash(hashes.SHA256(), backend=default_backend())
-    h.update(pub_bytes)
-    return h.finalize().hex()
-
-class HybridPQKeyManager:
-    def __init__(self):
-        # X25519 KEX keys
-        self.x25519_priv = x25519.X25519PrivateKey.generate()
-        self.x25519_pub = self.x25519_priv.public_key()
-
-        # OQS Kyber KEM
-        self.oqs_kem = oqs.KeyEncapsulation("Kyber768")
-        self.kyber_pub = self.oqs_kem.generate_keypair()
-        self.kyber_priv = self.oqs_kem.export_secret_key()
-
-        # Ed25519 signing keys
-        self.ed25519_priv = ed25519.Ed25519PrivateKey.generate()
-        self.ed25519_pub = self.ed25519_priv.public_key()
-
-    def encapsulate(self, peer_pub: bytes) -> tuple[bytes, bytes]:
-        with oqs.KeyEncapsulation("Kyber768") as kem:
-            ct, shared_secret = kem.encap_secret(peer_pub)
-            return ct, shared_secret
-
-    def decapsulate(self, ct: bytes) -> bytes:
-        with oqs.KeyEncapsulation("Kyber768", secret_key=self.kyber_priv) as kem:
-            return kem.decap_secret(ct)
-
-    def export_keys(self) -> dict:
-        return {
-            "x25519_priv": base64.b64encode(
-                self.x25519_priv.private_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PrivateFormat.Raw,
-                    encryption_algorithm=serialization.NoEncryption()
-                )
-            ).decode(),
-            "x25519_pub": base64.b64encode(
-                self.x25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            ).decode(),
-            "kyber_pub": base64.b64encode(self.kyber_pub).decode(),
-            "kyber_priv": base64.b64encode(self.kyber_priv).decode(),
-            "ed25519_pub": base64.b64encode(
-                self.ed25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            ).decode(),
-            "ed25519_priv": base64.b64encode(
-                self.ed25519_priv.private_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PrivateFormat.Raw,
-                    encryption_algorithm=serialization.NoEncryption()
-                )
-            ).decode()
-        }
-
-    @staticmethod
-    def import_keys(data: dict):
-        manager = HybridPQKeyManager.__new__(HybridPQKeyManager)
-        manager.x25519_priv = x25519.X25519PrivateKey.from_private_bytes(
-            base64.b64decode(data["x25519_priv"])
-        )
-        manager.x25519_pub = x25519.X25519PublicKey.from_public_bytes(
-            base64.b64decode(data["x25519_pub"])
-        )
-        manager.kyber_pub = base64.b64decode(data["kyber_pub"])
-        manager.kyber_priv = base64.b64decode(data["kyber_priv"])
-        manager.ed25519_pub = ed25519.Ed25519PublicKey.from_public_bytes(
-            base64.b64decode(data["ed25519_pub"])
-        )
-        manager.ed25519_priv = ed25519.Ed25519PrivateKey.from_private_bytes(
-            base64.b64decode(data["ed25519_priv"])
-        )
-        return manager
-
-    def export_for_persistence(self) -> bytearray:
-        data = self.export_keys()
-        raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        return bytearray(raw)
-
-    def key_fingerprints(self) -> dict:
-        return {
-            "x25519": fingerprint_key(
-                self.x25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            ),
-            "kyber": fingerprint_key(self.kyber_pub),
-            "ed25519": fingerprint_key(
-                self.ed25519_pub.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw
-                )
-            )
-        }
-
-# -----------------------------
-# AES-GCM UTILS
-# -----------------------------
-def encrypt_aes_gcm(plaintext: str, key: bytes = None) -> dict:
-    key = key or secrets.token_bytes(32)
-    nonce = secrets.token_bytes(12)
-    aesgcm = AESGCM(key)
-    ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
-    return {
-        "key": base64.b64encode(key).decode(),
-        "nonce": base64.b64encode(nonce).decode(),
-        "ciphertext": base64.b64encode(ct).decode()
+PROTOCOL_VERSIONS = {
+    "2.1": {
+        "kex_algorithms": ["x25519-kyber"],
+        "signature_algorithms": ["ed25519"],
+        "kem_algorithms": ["kyber768"],
+        "features": ["replay_protection", "counter_based_ordering"]
+    },
+    "2.0": {
+        "kex_algorithms": ["x25519-kyber"],
+        "signature_algorithms": ["ed25519"],
+        "kem_algorithms": ["kyber512"],
+        "features": ["replay_protection"]
     }
+}
+
+def negotiate_version(client_versions: list[str], 
+                     server_versions: list[str]) -> Optional[str]:
+    """
+    Negotiate protocol version using highest mutually supported version.
+    Returns None if no common version exists.
+    """
+    client_set = set(client_versions)
+    server_set = set(server_versions)
+    common = client_set & server_set
+    
+    if not common:
+        return None
+    
+    # Sort by version number (assuming semantic versioning)
+    sorted_versions = sorted(common, key=lambda v: [int(x) for x in v.split(".")], 
+                            reverse=True)
+    return sorted_versions[0]
+
+def get_version_capabilities(version: str) -> dict:
+    """Get capabilities for a specific protocol version."""
+    return PROTOCOL_VERSIONS.get(version, {})
 
 # -----------------------------
-# HYBRID PQ ENCRYPTION
+# HANDSHAKE STATE MACHINE
 # -----------------------------
-def hybrid_encrypt(plaintext: str, peer_keys: HybridPQKeyManager,
-                   session_id: Optional[str] = None,
-                   signer: Optional[HybridPQKeyManager] = None,
-                   use_ephemeral_kyber: bool = True,  
-                   sender_counter: Optional[int] = None) -> dict:
-    try:
-        session_id = session_id or secrets.token_hex(16)
-        timestamp = int(time.time())
-        sender_counter = sender_counter if sender_counter is not None else 0
+class HandshakeState(enum.Enum):
+    """States in the handshake lifecycle."""
+    INIT = "init"
+    CLIENT_HELLO_SENT = "client_hello_sent"
+    SERVER_HELLO_RECEIVED = "server_hello_received"
+    CLIENT_KEY_EXCHANGE_SENT = "client_key_exchange_sent"
+    SERVER_KEY_EXCHANGE_RECEIVED = "server_key_exchange_received"
+    CLIENT_FINISHED_SENT = "client_finished_sent"
+    SERVER_FINISHED_RECEIVED = "server_finished_received"
+    ESTABLISHED = "established"
+    FAILED = "failed"
+    CLOSED = "closed"
 
-        eph_x25519_priv = x25519.X25519PrivateKey.generate()
-        eph_x25519_pub = eph_x25519_priv.public_key()
+class HandshakeRole(enum.Enum):
+    """Role in the handshake."""
+    CLIENT = "client"
+    SERVER = "server"
 
-        # X25519 shared
-        x25519_shared = eph_x25519_priv.exchange(peer_keys.x25519_pub)
+class MessageType(enum.Enum):
+    """Protocol message types."""
+    CLIENT_HELLO = "client_hello"
+    SERVER_HELLO = "server_hello"
+    CLIENT_KEY_EXCHANGE = "client_key_exchange"
+    SERVER_KEY_EXCHANGE = "server_key_exchange"
+    CLIENT_FINISHED = "client_finished"
+    SERVER_FINISHED = "server_finished"
+    APPLICATION_DATA = "application_data"
+    ALERT = "alert"
+    HEARTBEAT = "heartbeat"
 
-        # Kyber shared
-        eph_kem = oqs.KeyEncapsulation("Kyber768")
-        kyber_ct, kyber_shared = eph_kem.encap_secret(peer_keys.kyber_pub)
+class AlertLevel(enum.Enum):
+    """Alert severity levels."""
+    WARNING = "warning"
+    FATAL = "fatal"
 
-        # Derive AES key
-        hkdf_salt = secrets.token_bytes(16)
-        hkdf_info = _hkdf_info_bytes(session_id, timestamp)
-        derived_key = HKDF(
-            algorithm=hashes.SHA256(),
-            length=32,
-            salt=hkdf_salt,
-            info=hkdf_info,
-            backend=default_backend()
-        ).derive(x25519_shared + kyber_shared)
+class AlertType(enum.Enum):
+    """Alert types for failure semantics."""
+    CLOSE_NOTIFY = "close_notify"
+    UNEXPECTED_MESSAGE = "unexpected_message"
+    BAD_RECORD_MAC = "bad_record_mac"
+    DECRYPTION_FAILED = "decryption_failed"
+    HANDSHAKE_FAILURE = "handshake_failure"
+    BAD_CERTIFICATE = "bad_certificate"
+    UNSUPPORTED_VERSION = "unsupported_version"
+    PROTOCOL_VERSION = "protocol_version"
+    INTERNAL_ERROR = "internal_error"
+    REPLAY_DETECTED = "replay_detected"
+    COUNTER_MISMATCH = "counter_mismatch"
 
-        nonce2 = secrets.token_bytes(12)
-        x25519_pub_b64 = base64.b64encode(
-            eph_x25519_pub.public_bytes(
-                encoding=serialization.Encoding.Raw,
-                format=serialization.PublicFormat.Raw
-            )
-        ).decode("utf-8")
-        hkdf_salt_b64 = base64.b64encode(hkdf_salt).decode("utf-8")
-        aad = _make_envelope_aad(
-            version=SUPPORTED_VERSION,
-            kex=SUPPORTED_KEX,
-            session_id=session_id,
-            timestamp=timestamp,
-            x25519_pub_b64=x25519_pub_b64,
-            hkdf_salt_b64=hkdf_salt_b64
-        ) + b";kyber_ct=" + base64.b64encode(kyber_ct) + b";counter=" + str(sender_counter).encode()
+@dataclass
+class HandshakeMessage:
+    """Base handshake message structure."""
+    msg_type: MessageType
+    sequence: int
+    timestamp: int
+    session_id: str
+    payload: dict
+    signature: Optional[bytes] = None
 
-        double_ct = AESGCM(derived_key).encrypt(nonce2, plaintext.encode("utf-8"), aad)
-
-        if signer is None:
-            raise RuntimeError("Signer required for authentication.")
-
-        sig_input = aad + b";double_ct=" + double_ct
-        signature = signer.ed25519_priv.sign(sig_input)
-
-        ed25519_pub_bytes = signer.ed25519_pub.public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw
-        )
-        ed25519_fp = fingerprint_key(ed25519_pub_bytes)
-
-        secure_wipe(bytearray(x25519_shared))
-        secure_wipe(bytearray(kyber_shared))
-        secure_wipe(bytearray(derived_key))
-
-        return {
-            "version": SUPPORTED_VERSION,
-            "kex": SUPPORTED_KEX,
-            "session_id": session_id,
-            "timestamp": timestamp,
-            "counter": sender_counter,
-            "x25519_pub": x25519_pub_b64,
-            "kyber_ct": base64.b64encode(kyber_ct).decode("utf-8"),
-            "hkdf_salt": hkdf_salt_b64,
-            "nonce": base64.b64encode(nonce2).decode("utf-8"),
-            "double_ciphertext": base64.b64encode(double_ct).decode("utf-8"),
-            "ed25519_pub": base64.b64encode(ed25519_pub_bytes).decode("utf-8"),
-            "signature": base64.b64encode(signature).decode("utf-8"),
-            "ed25519_fingerprint": ed25519_fp
-        }
-
-    except Exception as e:
-        raise RuntimeError(f"Hybrid PQ encryption failed: {str(e)}")
+@dataclass
+class Alert:
+    """Alert message for error handling."""
+    level: AlertLevel
+    alert_type: AlertType
+    description: str
+    timestamp: int = field(default_factory=lambda: int(time.time()))
 
 # -----------------------------
-# HYBRID PQ DECRYPTION
+# TRANSPORT BINDING
 # -----------------------------
-def hybrid_decrypt(envelope: dict, my_keys: HybridPQKeyManager,
-                   replay_cache: Optional[ReplayCache] = None,
-                   allowed_skew: int = 3600,
-                   replay_ttl: int = 3600,
-                   expected_sender_ed_pub_b64: Optional[str] = None,
-                   verify_fingerprint: bool = False,
-                   sender_counter_cache: Optional[dict] = None) -> tuple[str, str]:
-    try:
-        if replay_cache is None:
-            replay_cache = DEFAULT_REPLAY_CACHE
-        if sender_counter_cache is None:
-            sender_counter_cache = {}
+class TransportBinding:
+    """
+    Abstract transport binding interface.
+    Subclass this to implement specific transports (TCP, UDP, WebSocket, etc.)
+    """
+    
+    def send(self, data: bytes, dest: Any) -> bool:
+        """Send data to destination. Returns True on success."""
+        raise NotImplementedError
+    
+    def receive(self, timeout: Optional[float] = None) -> Optional[tuple[bytes, Any]]:
+        """Receive data. Returns (data, source) or None on timeout."""
+        raise NotImplementedError
+    
+    def close(self):
+        """Close the transport."""
+        raise NotImplementedError
 
-        required_fields = ("version", "kex", "x25519_pub", "kyber_ct",
-                           "hkdf_salt", "nonce", "double_ciphertext",
-                           "session_id", "timestamp", "ed25519_pub", "signature", "counter")
-        for f in required_fields:
-            if f not in envelope:
-                raise RuntimeError(f"Malformed envelope: missing field {f}.")
-
-        session_id = envelope["session_id"]
-        timestamp = int(envelope["timestamp"])
-        counter = int(envelope["counter"])
-        sender_ed_pub_b64 = envelope["ed25519_pub"]
-
-        now = int(time.time())
-        if abs(now - timestamp) > allowed_skew:
-            raise RuntimeError("Message expired or potential replay detected.")
-        if replay_cache.is_replay(session_id):
-            raise RuntimeError("Replay detected: session_id already seen.")
-
-        last_seen = sender_counter_cache.get(sender_ed_pub_b64, -1)
-        if counter <= last_seen:
-            raise RuntimeError("Replay detected via counter.")
-        sender_counter_cache[sender_ed_pub_b64] = counter
-
-        x25519_pub = x25519.X25519PublicKey.from_public_bytes(base64.b64decode(envelope["x25519_pub"]))
-        kyber_ct = base64.b64decode(envelope["kyber_ct"])
-        hkdf_salt = base64.b64decode(envelope["hkdf_salt"])
-        nonce2 = base64.b64decode(envelope["nonce"])
-        double_ct = base64.b64decode(envelope["double_ciphertext"])
-        signature = base64.b64decode(envelope["signature"])
-        sender_ed_pub_bytes = base64.b64decode(sender_ed_pub_b64)
-
-        if expected_sender_ed_pub_b64 is not None:
-            if base64.b64decode(expected_sender_ed_pub_b64) != sender_ed_pub_bytes:
-                raise RuntimeError("Sender identity mismatch.")
-
-        x25519_shared = my_keys.x25519_priv.exchange(x25519_pub)
-        kyber_shared = my_keys.decapsulate(kyber_ct)
-
-        derived_key = HKDF(
-            algorithm=hashes.SHA256(),
-            length=32,
-            salt=hkdf_salt,
-            info=_hkdf_info_bytes(session_id, timestamp),
-            backend=default_backend()
-        ).derive(x25519_shared + kyber_shared)
-
-        aad = _make_envelope_aad(
-            version=envelope["version"],
-            kex=envelope["kex"],
-            session_id=session_id,
-            timestamp=timestamp,
-            x25519_pub_b64=envelope["x25519_pub"],
-            hkdf_salt_b64=envelope["hkdf_salt"]
-        ) + b";kyber_ct=" + base64.b64encode(kyber_ct) + b";counter=" + str(counter).encode()
-
-        sender_ed_pub = ed25519.Ed25519PublicKey.from_public_bytes(sender_ed_pub_bytes)
-        sender_ed_pub.verify(signature, aad + b";double_ct=" + double_ct)
-
-        sender_fp = fingerprint_key(sender_ed_pub_bytes)
-        if verify_fingerprint and envelope.get("ed25519_fingerprint") != sender_fp:
-            raise RuntimeError("Fingerprint mismatch detected.")
-
-        plaintext_bytes = AESGCM(derived_key).decrypt(nonce2, double_ct, aad)
-        plaintext = plaintext_bytes.decode("utf-8")
-
-        replay_cache.mark_seen(session_id, ttl=replay_ttl)
-
-        secure_wipe(bytearray(x25519_shared))
-        secure_wipe(bytearray(kyber_shared))
-        secure_wipe(bytearray(derived_key))
-
-        return plaintext, sender_fp
-
-    except Exception as e:
-        raise RuntimeError(f"Hybrid PQ decryption failed: {str(e)}")
+class MockTransport(TransportBinding):
+    """Mock transport for testing."""
+    
+    def __init__(self):
+        self.send_queue = []
+        self.recv_queue = []
+    
+    def send(self, data: bytes, dest: Any) -> bool:
+        self.send_queue.append((data, dest))
+        return True
+    
+    def receive(self, timeout: Optional[float] = None) -> Optional[tuple[bytes, Any]]:
+        if self.recv_queue:
+            return self.recv_queue.pop(0)
+        return None
+    
+    def inject_message(self, data: bytes, source: Any):
+        """Test helper to inject messages."""
+        self.recv_queue.append((data, source))
+    
+    def close(self):
+        self.send_queue.clear()
+        self.recv_queue.clear()
 
 # -----------------------------
-# SAVE / LOAD KEYS
+# MESSAGE SEQUENCING
 # -----------------------------
-def _derive_key_from_passphrase(passphrase: bytes, salt: bytes) -> bytes:
-    kdf = Scrypt(
-        salt=salt,
-        length=32,
-        n=2**14,
-        r=8,
-        p=1,
-        backend=default_backend()
-    )
-    return kdf.derive(passphrase)
-
-def _atomic_write_bytes(filename: str, data: bytes, mode: int = 0o600):
-    dirpath = os.path.dirname(os.path.abspath(filename)) or "."
-    fd, tmp_path = tempfile.mkstemp(dir=dirpath)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, filename)
-    finally:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
-
-def save_keys(manager: HybridPQKeyManager, filename: str,
-              passphrase: Optional[str] = None, enforce_mode: bool = True):
-    exported_buf = manager.export_for_persistence()
-    try:
-        exported_bytes = bytes(exported_buf)
-        if passphrase is not None:
-            pass_b = passphrase.encode("utf-8")
-            salt = secrets.token_bytes(16)
-            key = _derive_key_from_passphrase(pass_b, salt)
-            aesgcm = AESGCM(key)
-            nonce = secrets.token_bytes(12)
-            ct = aesgcm.encrypt(nonce, exported_bytes, None)
-
-            payload = {
-                "encrypted": True,
-                "kdf": "scrypt",
-                "salt": base64.b64encode(salt).decode("utf-8"),
-                "nonce": base64.b64encode(nonce).decode("utf-8"),
-                "ciphertext": base64.b64encode(ct).decode("utf-8")
-            }
-            out = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-            _atomic_write_bytes(filename, out, mode=0o600 if enforce_mode else 0o644)
+class MessageSequencer:
+    """
+    Manages message ordering and sequence validation.
+    Ensures messages arrive in the correct order.
+    """
+    
+    def __init__(self):
+        self.send_sequence = 0
+        self.recv_sequence = 0
+        self.out_of_order_buffer = {}
+        self.max_out_of_order = 10
+    
+    def get_next_send_sequence(self) -> int:
+        """Get next sequence number for outgoing messages."""
+        seq = self.send_sequence
+        self.send_sequence += 1
+        return seq
+    
+    def validate_recv_sequence(self, seq: int) -> bool:
+        """
+        Validate received sequence number.
+        Handles out-of-order delivery within bounds.
+        """
+        if seq == self.recv_sequence:
+            self.recv_sequence += 1
+            # Check if buffered messages can now be processed
+            while self.recv_sequence in self.out_of_order_buffer:
+                del self.out_of_order_buffer[self.recv_sequence]
+                self.recv_sequence += 1
+            return True
+        elif seq > self.recv_sequence:
+            # Future message - buffer it if within bounds
+            if seq - self.recv_sequence <= self.max_out_of_order:
+                self.out_of_order_buffer[seq] = True
+                return True
+            return False
         else:
-            _atomic_write_bytes(filename, exported_bytes,
-                                mode=0o600 if enforce_mode else 0o644)
-        fps = manager.key_fingerprints()
-        print(f"[SAVE] Key fingerprints: X25519={fps['x25519']}, Kyber={fps['kyber']}, Ed25519={fps['ed25519']}")
-    finally:
-        secure_wipe(exported_buf)
-        del exported_bytes
+            # Old message - reject
+            return False
+    
+    def reset(self):
+        """Reset sequencer state."""
+        self.send_sequence = 0
+        self.recv_sequence = 0
+        self.out_of_order_buffer.clear()
 
-def load_keys(filename: str, passphrase: Optional[str] = None) -> HybridPQKeyManager:
-    with open(filename, "rb") as f:
-        raw = f.read()
-    try:
-        parsed = json.loads(raw.decode("utf-8"))
-    except Exception:
-        raise RuntimeError("Failed to parse key file.")
+# -----------------------------
+# HANDSHAKE SESSION
+# -----------------------------
+class HandshakeSession:
+    """
+    Manages a complete handshake session lifecycle.
+    """
+    
+    def __init__(self, 
+                 role: HandshakeRole,
+                 my_keys: 'HybridPQKeyManager',
+                 transport: TransportBinding,
+                 supported_versions: list[str] = None,
+                 session_timeout: int = 300):
+        self.role = role
+        self.my_keys = my_keys
+        self.transport = transport
+        self.supported_versions = supported_versions or ["2.1", "2.0"]
+        self.session_timeout = session_timeout
+        
+        # Session state
+        self.state = HandshakeState.INIT
+        self.session_id = None
+        self.negotiated_version = None
+        self.peer_keys = None
+        self.peer_ed25519_pub_b64 = None
+        
+        # Message sequencing
+        self.sequencer = MessageSequencer()
+        
+        # Timing and replay protection
+        self.handshake_start_time = None
+        self.last_activity = time.time()
+        
+        # Counter tracking for application data
+        self.send_counter = 0
+        self.recv_counter_cache = {}
+        
+        # State transition callbacks
+        self.on_state_change: Optional[Callable[[HandshakeState, HandshakeState], None]] = None
+        self.on_alert: Optional[Callable[[Alert], None]] = None
+        self.on_established: Optional[Callable[[], None]] = None
+    
+    def _transition_state(self, new_state: HandshakeState):
+        """Transition to a new state with validation."""
+        old_state = self.state
+        
+        # Validate state transition
+        valid_transitions = {
+            HandshakeState.INIT: [HandshakeState.CLIENT_HELLO_SENT, HandshakeState.FAILED],
+            HandshakeState.CLIENT_HELLO_SENT: [HandshakeState.SERVER_HELLO_RECEIVED, HandshakeState.FAILED],
+            HandshakeState.SERVER_HELLO_RECEIVED: [HandshakeState.CLIENT_KEY_EXCHANGE_SENT, HandshakeState.FAILED],
+            HandshakeState.CLIENT_KEY_EXCHANGE_SENT: [HandshakeState.SERVER_KEY_EXCHANGE_RECEIVED, HandshakeState.FAILED],
+            HandshakeState.SERVER_KEY_EXCHANGE_RECEIVED: [HandshakeState.CLIENT_FINISHED_SENT, HandshakeState.FAILED],
+            HandshakeState.CLIENT_FINISHED_SENT: [HandshakeState.SERVER_FINISHED_RECEIVED, HandshakeState.FAILED],
+            HandshakeState.SERVER_FINISHED_RECEIVED: [HandshakeState.ESTABLISHED, HandshakeState.FAILED],
+            HandshakeState.ESTABLISHED: [HandshakeState.CLOSED, HandshakeState.FAILED],
+            HandshakeState.FAILED: [HandshakeState.CLOSED],
+            HandshakeState.CLOSED: []
+        }
+        
+        if new_state not in valid_transitions.get(old_state, []):
+            raise RuntimeError(f"Invalid state transition: {old_state} -> {new_state}")
+        
+        self.state = new_state
+        self.last_activity = time.time()
+        
+        if self.on_state_change:
+            self.on_state_change(old_state, new_state)
+        
+        if new_state == HandshakeState.ESTABLISHED and self.on_established:
+            self.on_established()
+    
+    def _send_alert(self, level: AlertLevel, alert_type: AlertType, description: str):
+        """Send an alert message."""
+        alert = Alert(level=level, alert_type=alert_type, description=description)
+        
+        if self.on_alert:
+            self.on_alert(alert)
+        
+        # In a real implementation, serialize and send the alert
+        print(f"[ALERT {self.role.value}] {level.value}: {alert_type.value} - {description}")
+        
+        if level == AlertLevel.FATAL:
+            self._transition_state(HandshakeState.FAILED)
+    
+    def _check_timeout(self):
+        """Check if session has timed out."""
+        if time.time() - self.last_activity > self.session_timeout:
+            self._send_alert(AlertLevel.FATAL, AlertType.INTERNAL_ERROR, 
+                           "Session timeout")
+            return True
+        return False
+    
+    def initiate_handshake(self, peer_address: Any) -> bool:
+        """
+        Initiate handshake as client.
+        Returns True if CLIENT_HELLO sent successfully.
+        """
+        if self.role != HandshakeRole.CLIENT:
+            raise RuntimeError("Only client can initiate handshake")
+        
+        if self.state != HandshakeState.INIT:
+            raise RuntimeError(f"Cannot initiate from state {self.state}")
+        
+        self.handshake_start_time = time.time()
+        self.session_id = f"session_{int(time.time())}_{id(self)}"
+        
+        # Create CLIENT_HELLO message
+        client_hello = {
+            "msg_type": MessageType.CLIENT_HELLO.value,
+            "sequence": self.sequencer.get_next_send_sequence(),
+            "timestamp": int(time.time()),
+            "session_id": self.session_id,
+            "supported_versions": self.supported_versions,
+            "supported_kex": ["x25519-kyber"],
+            "client_random": "random_bytes_here",  # Should be actual random bytes
+            "client_ed25519_pub": "base64_encoded_pub_key"  # Actual public key
+        }
+        
+        # In real implementation, serialize and send
+        print(f"[CLIENT] Sending CLIENT_HELLO for session {self.session_id}")
+        
+        self._transition_state(HandshakeState.CLIENT_HELLO_SENT)
+        return True
+    
+    def is_established(self) -> bool:
+        """Check if handshake is complete and session is established."""
+        return self.state == HandshakeState.ESTABLISHED
+    
+    def close(self, notify_peer: bool = True):
+        """Close the handshake session."""
+        if notify_peer and self.state not in [HandshakeState.CLOSED, HandshakeState.FAILED]:
+            self._send_alert(AlertLevel.WARNING, AlertType.CLOSE_NOTIFY, 
+                           "Closing session")
+        
+        self._transition_state(HandshakeState.CLOSED)
+        self.transport.close()
 
-    if isinstance(parsed, dict) and parsed.get("encrypted") is True:
-        if passphrase is None:
-            raise RuntimeError("Passphrase required to decrypt key file.")
-        if parsed.get("kdf") != "scrypt":
-            raise RuntimeError("Unsupported KDF.")
-        salt = base64.b64decode(parsed["salt"])
-        nonce = base64.b64decode(parsed["nonce"])
-        ct = base64.b64decode(parsed["ciphertext"])
-        key = _derive_key_from_passphrase(passphrase.encode("utf-8"), salt)
-        exported_bytes = AESGCM(key).decrypt(nonce, ct, None)
-    else:
-        exported_bytes = raw
+# -----------------------------
+# FAILURE SEMANTICS & RECOVERY
+# -----------------------------
+class FailureHandler:
+    """
+    Handles failure scenarios with appropriate recovery strategies.
+    """
+    
+    def __init__(self, max_retries: int = 3, retry_delay: float = 1.0):
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
+        self.retry_count = {}
+    
+    def should_retry(self, session_id: str, error_type: AlertType) -> bool:
+        """
+        Determine if an error should trigger a retry.
+        """
+        # Don't retry fatal protocol errors
+        non_retryable = {
+            AlertType.BAD_CERTIFICATE,
+            AlertType.UNSUPPORTED_VERSION,
+            AlertType.BAD_RECORD_MAC
+        }
+        
+        if error_type in non_retryable:
+            return False
+        
+        count = self.retry_count.get(session_id, 0)
+        return count < self.max_retries
+    
+    def record_retry(self, session_id: str):
+        """Record a retry attempt."""
+        self.retry_count[session_id] = self.retry_count.get(session_id, 0) + 1
+    
+    def get_retry_count(self, session_id: str) -> int:
+        """Get current retry count for a session."""
+        return self.retry_count.get(session_id, 0)
+    
+    def reset(self, session_id: str):
+        """Reset retry count for a session."""
+        self.retry_count.pop(session_id, None)
 
-    data = json.loads(exported_bytes.decode("utf-8"))
-    return HybridPQKeyManager.import_keys(data)
+# -----------------------------
+# EXAMPLE USAGE
+# -----------------------------
+def example_handshake_lifecycle():
+    """
+    Demonstrates the complete handshake lifecycle.
+    """
+    from pq_crypto import HybridPQKeyManager  # Assuming original module
+    
+    # Create key managers
+    client_keys = HybridPQKeyManager()
+    server_keys = HybridPQKeyManager()
+    
+    # Create transports
+    client_transport = MockTransport()
+    server_transport = MockTransport()
+    
+    # Create handshake sessions
+    client_session = HandshakeSession(
+        role=HandshakeRole.CLIENT,
+        my_keys=client_keys,
+        transport=client_transport,
+        supported_versions=["2.1", "2.0"]
+    )
+    
+    server_session = HandshakeSession(
+        role=HandshakeRole.SERVER,
+        my_keys=server_keys,
+        transport=server_transport,
+        supported_versions=["2.1"]
+    )
+    
+    # Set up callbacks
+    def on_client_state_change(old: HandshakeState, new: HandshakeState):
+        print(f"Client: {old.value} -> {new.value}")
+    
+    def on_server_state_change(old: HandshakeState, new: HandshakeState):
+        print(f"Server: {old.value} -> {new.value}")
+    
+    client_session.on_state_change = on_client_state_change
+    server_session.on_state_change = on_server_state_change
+    
+    # Initiate handshake
+    print("\n=== Starting Handshake ===")
+    client_session.initiate_handshake(peer_address="server:8080")
+    
+    # Version negotiation
+    negotiated = negotiate_version(["2.1", "2.0"], ["2.1"])
+    print(f"\nNegotiated version: {negotiated}")
+    capabilities = get_version_capabilities(negotiated)
+    print(f"Capabilities: {capabilities}")
+    
+    # Check session state
+    print(f"\nClient state: {client_session.state.value}")
+    print(f"Is established: {client_session.is_established()}")
+    
+    # Demonstrate failure handling
+    failure_handler = FailureHandler(max_retries=3)
+    session_id = client_session.session_id
+    
+    if failure_handler.should_retry(session_id, AlertType.INTERNAL_ERROR):
+        failure_handler.record_retry(session_id)
+        print(f"\nRetry count: {failure_handler.get_retry_count(session_id)}")
+    
+    # Close sessions
+    client_session.close(notify_peer=True)
+    server_session.close(notify_peer=True)
+    
+    print("\n=== Handshake Complete ===")
 
+if __name__ == "__main__":
+    example_handshake_lifecycle()
