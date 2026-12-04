@@ -35,7 +35,7 @@ records the actual commands, backend versions, outcomes and evidence limitations
 | Unencrypted/mismatched key persistence | Resolved in active scope | Encrypted PKCS#8 only, key/cert match validated, bounded file, POSIX ownership/mode checks; no export API |
 | Startup/close race and self-wait/cancellation | Resolved | Startup reservation, close-during-start handling, cancel-before-wait cleanup, handler self-exclusion; regression tests |
 | Closing still appears established / idle sessions persist | Resolved | CLOSING set before termination awaits, identity cleared; independent idle expiry timer |
-| Unreproducible dependencies / no CI | Implemented | Exact direct pins, uv.lock artifact hashes, SHA-pinned Actions, mandatory independent interop, lint/format/static/dependency checks and artifact isolation checks |
+| Unreproducible dependencies / no CI | Partially Resolved | Exact locks and locally validated automated workflow implemented; hosted startup_failure occurs before jobs, with no diagnostic available through the connected API |
 
 No historical implementation is asserted to be cryptographically sound. The pre-overwrite
 OQS code performed genuine library exchanges but retained optional trust, unsafe replay
@@ -54,7 +54,7 @@ wiping. It was recovered for comparison, not reinstated as a provider.
 | Distributed operation replay | Per-session sequencing only; fresh-session resubmission is possible | Add application operation IDs and transactional durable idempotency if needed |
 | DDoS / hostile authorized peers | Local limits are implemented; no global DoS guarantee or quantified load capacity | Broader load/soak tests and infrastructure admission/rate limits |
 | Dependency and provider vulnerabilities | Automated advisory check is point-in-time evidence, not absence proof | Monitor advisories, patch locked versions, repeat provider/interop validation |
-| Platform coverage | Local execution on Linux/Python 3.12; CI matrix covers additional Python versions when run | Review actual CI outcomes and broaden platform tests before deployment |
+| Hosted CI startup / platform coverage | Unresolved verification blocker: push/PR runs fail before jobs; local Linux/Python 3.12 checks and workflow lint pass | Owner must inspect Actions startup diagnostic; then validate Python 3.12/3.13/3.14 matrix and broader platforms |
 | Wire/API backward compatibility | Deliberate v2 break; no insecure compatibility mode | Migrate callers explicitly to v3 sessions |
 
 No newly discovered critical/high-severity defect is intentionally left open in the

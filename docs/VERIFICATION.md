@@ -19,6 +19,7 @@ The system OpenSSL CLI is a different 3.5.9 build and is not the Python TLS back
 | Python security analysis | Bandit passed for quantumx and demo.py |
 | Dependency advisory check | pip-audit reported no known vulnerabilities in the exported locked runtime/development requirements |
 | Independent Go harness analysis | go vet passed; gofmt applied |
+| Workflow schema/static analysis | actionlint v1.7.12 passed |
 | Build | Wheel and source distribution built successfully |
 | Artifact isolation | Both distributions exclude research and tests; no legacy encryption module in wheel |
 | Example entry point | demo.py --help succeeds; no hidden credential/trust generation |
@@ -40,6 +41,7 @@ uv run --frozen --extra dev pytest -q
 uv export --frozen --extra dev --no-emit-project --format requirements-txt --output-file audit-requirements.txt --quiet
 uv run --frozen --extra dev pip-audit -r audit-requirements.txt
 go vet tests/interop_peer.go
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/security.yml
 uv build
 ```
 
@@ -64,8 +66,16 @@ Neither those tests nor the failed legacy public-key reconstruction prove crypto
 hardness: that guarantee depends on the TLS/provider standards and their implementations.
 
 CI is configured for Python 3.12, 3.13 and 3.14 with mandatory Go interoperability,
-lint/format/static/advisory checks and artifact isolation. Local results do not assert
-that hosted CI has run or passed; inspect the PR checks for actual remote outcomes.
+lint/format/static/advisory checks and artifact isolation. Hosted CI is currently
+blocked: both initial push and PR runs reported startup_failure before creating any
+jobs. [Observed PR run](https://github.com/SteveParadox/quantumX/actions/runs/47413732004)
+and [push run](https://github.com/SteveParadox/quantumX/actions/runs/47413580862).
+The API exposed neither job logs nor a diagnostic reason; workflow metadata appeared
+as BuildFailed. The browser could not access this private repository without a separate
+sign-in. Local actionlint v1.7.12 and YAML structure validation passed. Do not infer
+that the hosted matrix passed or assume billing, permissions or syntax as the cause.
+An account owner must inspect the Actions startup diagnostic before this blocker can
+be resolved; no security setting was weakened to bypass it.
 The adversarial pass was performed separately by the implementation agent, not an
 external cryptographer. Broader platform/load/fuzz coverage, operational validation
 and external independent cryptographic review remain required.
