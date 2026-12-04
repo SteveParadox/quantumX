@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantumx"
+version = "0.3.0"
+description = "Experimental mutually authenticated hybrid TLS communication foundation"
+requires-python = ">=3.12"
+dependencies = ["pyOpenSSL==26.5.1", "cryptography==51.0.1"]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "hypothesis==6.170.28", "ruff==0.17.6", "bandit==1.9.4", "pip-audit==2.10.1"]
+
+[tool.setuptools.packages.find]
+include = ["quantumx*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "ASYNC"]

@@ -1,0 +1,71 @@
+# Verification evidence
+
+Executed 2026-12-04 on Linux with Python 3.12.16, pyOpenSSL 26.5.1,
+cryptography 51.0.1 and its **OpenSSL 4.1.1 (1 Dec 2026)** backend.
+The separate Go endpoint used **Go 1.27.4**, downloaded from go.dev and verified
+against the release SHA-256:
+7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840.
+The system OpenSSL CLI is a different 3.5.9 build and is not the Python TLS backend.
+
+## Results
+
+| Check | Outcome |
+|---|---|
+| Full automated test suite | 90 passed; zero failures, errors or skips |
+| Required independent interoperability | Go client -> quantumX server and quantumX client -> Go server both passed |
+| Hybrid enforcement | Independent classical-only Go server rejected before readiness/application communication |
+| Static lint | Ruff check passed |
+| Formatting | Ruff format check passed |
+| Python security analysis | Bandit passed for quantumx and demo.py |
+| Dependency advisory check | pip-audit reported no known vulnerabilities in the exported locked runtime/development requirements |
+| Independent Go harness analysis | go vet passed; gofmt applied |
+| Build | Wheel and source distribution built successfully |
+| Artifact isolation | Both distributions exclude research and tests; no legacy encryption module in wheel |
+| Example entry point | demo.py --help succeeds; no hidden credential/trust generation |
+
+The per-test list and versions are in [verification-results.json](verification-results.json).
+NIST ACVP ML-KEM-768 key-generation case 26 is included as a pinned public vector:
+[fixture/source and full-source checksum](../tests/vectors/nist_mlkem768_keygen.json).
+The AES-256-GCM empty-message known-answer test uses the all-zero NIST CAVP example.
+These checks are limited conformance evidence, not an ACVP validation certificate.
+
+## Reproduce
+
+```sh
+uv sync --frozen --extra dev
+uv run --frozen --extra dev ruff check quantumx tests demo.py
+uv run --frozen --extra dev ruff format --check quantumx tests demo.py
+uv run --frozen --extra dev bandit -r quantumx demo.py -q
+uv run --frozen --extra dev pytest -q
+uv export --frozen --extra dev --no-emit-project --format requirements-txt --output-file audit-requirements.txt --quiet
+uv run --frozen --extra dev pip-audit -r audit-requirements.txt
+go vet tests/interop_peer.go
+uv build
+```
+
+Set QUANTUMX_GO when the Go binary is outside PATH. No cryptographic/authentication
+operation is mocked. TLS memory-BIO tests use distinct real provider endpoints,
+network lifecycle/dispatch tests use real sockets, and interop uses an executable
+implemented against Go's separate crypto/tls/crypto/mlkem stack with no OpenSSL link.
+Go test credentials are generated for each test; only its isolated test harness
+temporarily writes a 0600 unencrypted PKCS#8 key because Go's loader does not accept
+encrypted PKCS#8. The shipped PEMKeyStore rejects unencrypted keys.
+
+The property suite exercises 2,200 generated cases per normal run across arbitrary
+input, fixed-size header fuzzing and valid frame round trips. Targeted tests additionally
+exercise semantic-invalid headers and real malformed hybrid TLS shares. This is not
+an exhaustive fuzz campaign or full TLS conformance suite.
+
+## Evidence limits
+
+Record reflection rejection demonstrates directional separation; exporters test endpoint
+agreement, domain separation and session isolation without exposing actual traffic keys.
+Neither those tests nor the failed legacy public-key reconstruction prove cryptographic
+hardness: that guarantee depends on the TLS/provider standards and their implementations.
+
+CI is configured for Python 3.12, 3.13 and 3.14 with mandatory Go interoperability,
+lint/format/static/advisory checks and artifact isolation. Local results do not assert
+that hosted CI has run or passed; inspect the PR checks for actual remote outcomes.
+The adversarial pass was performed separately by the implementation agent, not an
+external cryptographer. Broader platform/load/fuzz coverage, operational validation
+and external independent cryptographic review remain required.

@@ -1,0 +1,139 @@
+"""Out-of-band SPKI authorization in addition to mandatory TLS PKI validation."""
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from cryptography.x509.oid import ExtendedKeyUsageOID
+from OpenSSL import SSL
+
+from .errors import AuthenticationError, ConfigurationError
+
+
+def spki_pin(cert: x509.Certificate) -> str:
+    """SHA-256 of DER SubjectPublicKeyInfo, provisioned independently of the connection."""
+    return hashlib.sha256(
+        cert.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    ).hexdigest()
+
+
+@dataclass(frozen=True)
+class PeerIdentity:
+    name: str
+    spki_sha256: str
+    authentication: str = "X.509 + SPKI pin (classical signatures)"
+
+
+class AuthenticationProvider(Protocol):
+    def verify(self, certificate: x509.Certificate, *, server_peer: bool) -> PeerIdentity:
+        """Authorize a certificate whose chain and TLS proof of possession were validated."""
+        ...
+
+
+@dataclass(frozen=True)
+class PinnedPeer:
+    """Exactly one DNS SAN and a bounded set of pre-provisioned SPKI pins. No TOFU."""
+
+    name: str
+    pins: frozenset[str]
+    revoked_pins: frozenset[str] = frozenset()
+
+    def __post_init__(self):
+        object.__setattr__(self, "pins", frozenset(self.pins))
+        object.__setattr__(self, "revoked_pins", frozenset(self.revoked_pins))
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if len(self.name) > 253 or not re.fullmatch(label + r"(?:\." + label + r")*", self.name):
+            raise ConfigurationError("Expected a canonical ASCII DNS peer name")
+        if not 1 <= len(self.pins) <= 16 or len(self.revoked_pins) > 1024:
+            raise ConfigurationError("Invalid pin-set size")
+        if any(not re.fullmatch(r"[0-9a-f]{64}", p) for p in self.pins | self.revoked_pins):
+            raise ConfigurationError("Invalid SHA-256 SPKI pin")
+
+    def verify(self, certificate: x509.Certificate, *, server_peer: bool) -> PeerIdentity:
+        try:
+            now = datetime.now(UTC)
+            pin = spki_pin(certificate)
+            if pin not in self.pins or pin in self.revoked_pins:
+                raise AuthenticationError("Peer key is not authorized")
+            if not certificate.not_valid_before_utc <= now < certificate.not_valid_after_utc:
+                raise AuthenticationError("Peer certificate is outside its validity period")
+            sans = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            if self.name not in sans.get_values_for_type(x509.DNSName):
+                raise AuthenticationError("Peer DNS identity does not match policy")
+            if certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+                raise AuthenticationError("A CA certificate cannot be an endpoint")
+            ku = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+            eku = certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+            required = (
+                ExtendedKeyUsageOID.SERVER_AUTH if server_peer else ExtendedKeyUsageOID.CLIENT_AUTH
+            )
+            if not ku.digital_signature or required not in eku:
+                raise AuthenticationError("Peer key usage does not permit this role")
+            key = certificate.public_key()
+            if not (
+                isinstance(key, ed25519.Ed25519PublicKey)
+                or isinstance(key, ec.EllipticCurvePublicKey)
+                and key.key_size >= 256
+                or isinstance(key, rsa.RSAPublicKey)
+                and key.key_size >= 3072
+            ):
+                raise AuthenticationError("Unsupported authentication algorithm")
+        except (x509.ExtensionNotFound, ValueError, TypeError) as exc:
+            raise AuthenticationError("Invalid peer certificate") from exc
+        return PeerIdentity(self.name, pin)
+
+
+class KeyStore(Protocol):
+    def configure(self, context: SSL.Context) -> None: ...
+
+
+@dataclass(frozen=True)
+class PEMKeyStore:
+    """Encrypted PKCS#8 key and certificate chain, read once during provider construction.
+
+    The passphrase comes from the caller's secret manager. No private-key export API.
+    File ACL/ownership and secret-manager lifecycle remain operator responsibilities.
+    """
+
+    certificate_chain: Path
+    private_key: Path
+    password: bytes = field(repr=False)
+
+    def configure(self, context: SSL.Context) -> None:
+        import os
+        import stat
+
+        if not isinstance(self.password, bytes) or len(self.password) < 12:
+            raise ConfigurationError("An external key passphrase of at least 12 bytes is required")
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(self.private_key, flags)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                    raise ConfigurationError("Invalid private-key file")
+                if os.name == "posix" and (info.st_mode & 0o077 or info.st_uid != os.geteuid()):
+                    raise ConfigurationError(
+                        "Private-key file must be owned by this user with mode 0600"
+                    )
+                raw = stream.read(65537)
+            if not raw.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
+                raise ConfigurationError("Encrypted PKCS#8 is required")
+            key = serialization.load_pem_private_key(raw, self.password)
+            if not isinstance(
+                key, (ed25519.Ed25519PrivateKey, ec.EllipticCurvePrivateKey, rsa.RSAPrivateKey)
+            ):
+                raise ConfigurationError("Unsupported private-key algorithm")
+            context.use_certificate_chain_file(str(self.certificate_chain))
+            context.use_privatekey(key)
+            context.check_privatekey()
+        except (OSError, ValueError, TypeError, SSL.Error) as exc:
+            raise ConfigurationError("Cannot load TLS credentials") from exc
