@@ -92,9 +92,7 @@ class Session:
         self._check_transport()
         if self._send_sequence >= self._transport.limits.max_messages:
             raise ResourceLimitError("Message budget exhausted")
-        frame = encode_frame(
-            kind, self._send_sequence, payload, self._transport.limits.max_payload
-        )
+        frame = encode_frame(kind, self._send_sequence, payload, self._transport.limits.max_payload)
         await self._transport.write(frame)
         self._check_transport()
         self._send_sequence += 1
@@ -207,7 +205,7 @@ class Session:
             # One owner's absolute deadline includes waiting for the writer lock.
             async with asyncio.timeout(self._transport.limits.close_timeout):
                 async with self._send_lock:
-                    if self._transport.state is State.FAILED:
+                    if self._transport.state in (State.FAILED, State.CLOSED):
                         return
                     if not remote:
                         await self._write_frame(Kind.CLOSE, b"")
