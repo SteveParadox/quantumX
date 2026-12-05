@@ -1,14 +1,18 @@
 """TLS is the sole cryptographic protocol. No application key schedule or record cipher."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from OpenSSL import SSL, crypto
 
 from .errors import AuthenticationError, ConfigurationError
 from .identity import AuthenticationProvider, KeyStore, PeerIdentity, PinnedPeer
+from .policy import DEFAULT_POLICY, AuthenticationMode, CryptoPolicy, NegotiatedSecurity
+from .revocation import Revocations
 
 ALPN = b"quantumx/3"
 HYBRID_GROUP = "X25519MLKEM768"
@@ -34,9 +38,15 @@ class Capabilities:
 class CryptographicProvider(Protocol):
     role: Role
     capabilities: Capabilities
+    revocations: Revocations
 
     def new_connection(self) -> SSL.Connection: ...
     def verify(self, connection: SSL.Connection) -> PeerIdentity: ...
+    def check_active(self) -> None: ...
+    @property
+    def credential_expiration(self) -> float: ...
+    def subscribe_credentials(self, callback): ...
+    def security(self, connection: SSL.Connection) -> NegotiatedSecurity: ...
 
 
 class TLSProvider:
@@ -55,10 +65,17 @@ class TLSProvider:
         trust_roots: Path,
         peer: PinnedPeer,
         crl_bundle: Path | None = None,
+        policy: CryptoPolicy = DEFAULT_POLICY,
+        revocations: Revocations | None = None,
     ):
         if not isinstance(role, Role) or not isinstance(peer, PinnedPeer):
             raise ConfigurationError("An explicit role and pinned peer policy are required")
         self.role = role
+        if not isinstance(policy, CryptoPolicy):
+            raise ConfigurationError("A validated cryptographic policy is required")
+        self._policy = policy
+        self.revocations = revocations if revocations is not None else Revocations()
+        self._keys = keys
         self._peer: AuthenticationProvider = peer
         backend = SSL.SSLeay_version(SSL.SSLEAY_VERSION).decode("ascii")
         # OpenSSL >=3.5 introduced the standardized hybrid group. Alternatives,
@@ -68,7 +85,7 @@ class TLSProvider:
         version = re.match(r"OpenSSL (\d+)\.(\d+)\.(\d+)", backend)
         if version is None or tuple(map(int, version.groups())) < (3, 5, 0):
             raise ConfigurationError("This provider requires OpenSSL 3.5 or newer")
-        self.capabilities = Capabilities(backend)
+        self.capabilities = Capabilities(backend, authentication=policy.authentication.value)
         try:
             method = SSL.TLS_CLIENT_METHOD if role is Role.CLIENT else SSL.TLS_SERVER_METHOD
             ctx = SSL.Context(method)
@@ -100,11 +117,22 @@ class TLSProvider:
                     return ALPN
 
                 ctx.set_alpn_select_callback(select_alpn)
+            local = SSL.Connection(ctx, None).get_certificate(as_cryptography=True)
+            if local is None:
+                raise ConfigurationError("A local identity certificate is required")
+            try:
+                policy.validate_key(local.public_key())
+            except AuthenticationError:
+                raise ConfigurationError(
+                    "Local key does not satisfy authentication policy"
+                ) from None
+            self.local_certificate = local
             self._context = ctx
-        except (SSL.Error, crypto.Error, OSError) as exc:
-            raise ConfigurationError("Cannot configure the TLS provider") from exc
+        except (SSL.Error, crypto.Error, OSError):
+            raise ConfigurationError("Cannot configure the TLS provider") from None
 
     def new_connection(self) -> SSL.Connection:
+        self.check_active()
         conn = SSL.Connection(self._context, None)
         if self.role is Role.CLIENT:
             conn.set_connect_state()
@@ -112,6 +140,10 @@ class TLSProvider:
         else:
             conn.set_accept_state()
         return conn
+
+    @property
+    def policy(self):
+        return self._policy
 
     def verify(self, connection: SSL.Connection) -> PeerIdentity:
         """Only call after do_handshake succeeds (some backends crash if queried early)."""
@@ -127,4 +159,52 @@ class TLSProvider:
         cert = connection.get_peer_certificate(as_cryptography=True)
         if cert is None or not connection.get_peer_finished():
             raise AuthenticationError("Peer authentication or TLS key confirmation is absent")
-        return self._peer.verify(cert, server_peer=self.role is Role.CLIENT)
+        if self.policy.authentication is AuthenticationMode.POST_QUANTUM:
+            chain = connection.get_verified_chain(as_cryptography=True)
+            if not chain or any(
+                not isinstance(item.public_key(), mldsa.MLDSA65PublicKey)
+                or item.signature_algorithm_oid.dotted_string != "2.16.840.1.101.3.4.3.18"
+                for item in chain
+            ):
+                raise AuthenticationError(
+                    "PQ authentication requires an ML-DSA-65 certificate chain"
+                )
+        identity = self._peer.verify(cert, server_peer=self.role is Role.CLIENT, policy=self.policy)
+        self.revocations.check(identity.spki_sha256)
+        self.check_active()
+        return identity
+
+    def check_active(self):
+        now = datetime.now(UTC)
+        if (
+            not self.local_certificate.not_valid_before_utc
+            <= now
+            < self.local_certificate.not_valid_after_utc
+        ):
+            raise AuthenticationError("Local certificate is outside its validity period")
+        check = getattr(self._keys, "check_active", None)
+        if check is not None:
+            check()
+
+    @property
+    def credential_expiration(self):
+        return min(
+            self.local_certificate.not_valid_after_utc.timestamp(),
+            getattr(self._keys, "expires_at", float("inf")),
+        )
+
+    def subscribe_credentials(self, callback):
+        subscribe = getattr(self._keys, "subscribe", None)
+        return subscribe(callback) if subscribe else lambda: None
+
+    def security(self, connection: SSL.Connection) -> NegotiatedSecurity:
+        self.verify(connection)
+        return NegotiatedSecurity(
+            self.policy.version,
+            self.policy.revision,
+            self.policy.authentication.value,
+            connection.get_protocol_version_name(),
+            connection.get_group_name(),
+            connection.get_cipher_name(),
+            self.capabilities.backend,
+        )

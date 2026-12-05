@@ -6,6 +6,7 @@ import pytest
 from quantumx import Limits, PinnedPeer, Role, Server, State, TLSProvider, connect
 from quantumx.errors import ProtocolError, ResourceLimitError, StateError, TransportError
 from quantumx.framing import HEADER, MAGIC, VERSION, Kind, encode_frame
+from quantumx.policy import CryptoPolicy
 from quantumx.transport import TLSStream
 
 from .conftest import run
@@ -310,6 +311,7 @@ def test_client_unknown_identity_never_reaches_application_handler(pki):
     async def scenario():
         client, server = pki.issue("client.test"), pki.issue("server.test")
         cp = TLSProvider(
+            policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=client.keys,
             trust_roots=pki.ca,

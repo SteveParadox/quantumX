@@ -69,7 +69,7 @@ previous operations were committed by the remote application.
 | Complete frame deadline | 30 seconds | 3,600 seconds |
 | Write/backpressure deadline | 10 seconds | 3,600 seconds |
 | Handler deadline | 30 seconds | 3,600 seconds |
-| Socket close deadline | 2 seconds | 3,600 seconds |
+| Complete Session.close deadline (including writer lock) | 2 seconds | 3,600 seconds |
 | Connection lifetime, starting at TLSStream creation | 3,600 seconds | 3,600 seconds |
 
 All configured limits must be positive and finite. Fractional positive timeouts are
@@ -78,7 +78,73 @@ One absolute frame deadline includes header and all body fragments, preventing
 per-fragment timeout renewal. Cancellation of an active read/write/handler is fatal.
 An expiry timer terminates even an idle connection without waiting for another API call.
 
-Flow control uses sequential parsing/handlers and awaited writes. No automatic retry,
+Flow control uses sequential parsing/handlers and awaited writes. No automatic post-TLS retry,
 out-of-order buffering, background delivery queue or handler-side transaction retry
-is provided. Business authorization beyond the pinned peer and durable operation
-deduplication across sessions are application responsibilities.
+is provided. Business authorization beyond the pinned peer and transactional operation
+idempotency remain application responsibilities. Durable replay-sensitive messages
+are provided by the optional ApplicationChannel below.
+
+## Stage-two authenticated channel and application schema
+
+The v3 frame format and ALPN remain unchanged. Package 0.4.0 adds an optional canonical
+application envelope inside DATA, not another cryptographic record layer. Both peers
+compute RFC 9266 tls-exporter using label `EXPORTER-Channel-Binding`, zero-length context,
+32 bytes. It is public channel-binding data tied to the authenticated TLS transcript;
+it is neither a traffic secret nor an application encryption key. Local socket IDs,
+addresses and names are not substitutes. Fresh reconnects produce different bindings;
+resumption and migration are unavailable.
+
+ApplicationChannel requires independent MessagePolicy and a shared authoritative local
+ReplayStore. DATA sent by raw Session remains opaque; the receiving application must
+select this stricter schema explicitly for replay-sensitive operations.
+
+Application header uses network-order `!4sB32s16sQQBBI` (75 bytes):
+
+| Offset | Width | Value |
+|---|---|---|
+| 0 | 4 | ASCII QXM1 |
+| 4 | 1 | Version 1 |
+| 5 | 32 | RFC 9266 binding for this authenticated channel |
+| 37 | 16 | Nonzero application message ID |
+| 53 | 8 | sent_at UTC epoch seconds |
+| 61 | 8 | expires_at UTC epoch seconds |
+| 69 | 1 | Tenant length 1..64 |
+| 70 | 1 | Audience length 1..64 |
+| 71 | 4 | Body length 0..60000 |
+| 75 | variable | Tenant, audience, then body with exact lengths |
+
+The offset table is normative; no padding is permitted.
+Tenant/audience are canonical ASCII `[a-zA-Z0-9._/-]`, each matches local policy exactly.
+No trailing bytes or alternate encodings are accepted. Timestamps are integers with
+0 <= sent < expiry < 2^63. Local defaults: max_age300s, max_ttl300s, allowed skew30s;
+maximum age/TTL3600s/skew60s. Expired/future/overlong messages fail before persistence.
+The sender's default TTL is60s. Bodies are opaque bytes, with no unsafe deserialization.
+
+The authenticated stable peer.name, tenant, audience and ID form the durable replay key.
+A SQLite BEGIN IMMEDIATE transaction checks persisted clock highwater, freshness,
+existing ID, live capacity and inserts a reservation. Updates are atomic before the
+handler; cancellation cannot undo an already committed reservation. Recheck session
+binding/state after persistence before dispatch. Live entries survive reconnects,
+processes and restarts sharing this local database. Cross-tenant/audience/channel
+copies fail validation, never establish authorization from message metadata.
+
+Retention ends after accepted expiry + configured skew; only expired rows are evicted.
+No security-weakening live-cache eviction occurs. Capacity defaults10000/max100000;
+worker admission defaults8/max16, lock wait50ms, DB limit8192pages (~32MiB plus bounded
+rollback journal/SQLite overhead). Clock rollback fails closed. The parent must be
+owned0700 and DB0600. Trusted storage/clock and preserving latest state through restore
+are prerequisites. No distributed exactly-once or indefinite business-ID dedup exists.
+
+Additional operational defaults: authentication/readiness deadline5s, idle60s,
+pending operations16(max64), handshakes8(max1024), source/identity connections16,
+source records1024, global admission burst32/refill16s^-1, source burst16/refill8s^-1.
+All bounds validate strict types. Absolute operation deadlines include lock waits;
+wire bytes are also capped. Crypto/control floods yield to the event loop.
+Only pre-TLS TCP failures can retry (explicit RetryPolicy, max3 attempts and <=30s
+policy deadline). Any TLS/authentication/integrity/policy failure is fatal and cannot
+select a weaker profile. TLS errors remain provider alerts; application CLOSE remains
+authenticated and sequenced. Security telemetry uses fixed error categories.
+
+Pre-queue local BackpressureError rejects new work without changing session state;
+it is recoverable by caller scheduling, with no automatic retry. Capacity exhaustion
+during an admitted authenticated operation remains fatal.

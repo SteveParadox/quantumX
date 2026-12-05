@@ -174,6 +174,11 @@ func run() error {
 			return err
 		}
 	}
+	binding, err := cs.ExportKeyingMaterial("EXPORTER-Channel-Binding", []byte{}, 32)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("BINDING %x\n", binding)
 	fmt.Printf("PASS TLSv1.3 %s mutual-X509 AES-256-GCM quantumx/3\n", cs.CurveID)
 	return nil
 }

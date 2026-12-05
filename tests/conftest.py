@@ -5,11 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from OpenSSL import SSL
 
 from quantumx import PEMKeyStore, PinnedPeer, Role, TLSProvider, spki_pin
+from quantumx.policy import CryptoPolicy
 
 PASSWORD = b"test-only-secret-passphrase"
 
@@ -21,9 +22,9 @@ class Material:
 
 
 class PKI:
-    def __init__(self, path):
+    def __init__(self, path, root_key=None):
         self.path = path
-        self.root_key = ed25519.Ed25519PrivateKey.generate()
+        self.root_key = root_key if root_key is not None else ed25519.Ed25519PrivateKey.generate()
         now = datetime.now(UTC)
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "quantumX test root")])
         self.root = (
@@ -93,6 +94,7 @@ class PKI:
         return Material(cert, PEMKeyStore(certfile, keyfile, PASSWORD))
 
     def provider(self, role, own, peer, **kwargs):
+        kwargs.setdefault("policy", CryptoPolicy.classical_compatibility())
         return TLSProvider(
             role=role,
             keys=own.keys,
@@ -154,3 +156,18 @@ def handshake(client_provider, server_provider, *, mutate=None, check_policy=Tru
 
 def run(coro):
     return asyncio.run(coro)
+
+
+@pytest.fixture
+def pq_pki(tmp_path):
+    return PKI(tmp_path, root_key=mldsa.MLDSA65PrivateKey.generate())
+
+
+@pytest.fixture
+def pq_endpoints(pq_pki):
+    client = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    server = pq_pki.issue("server.test", key=mldsa.MLDSA65PrivateKey.generate())
+    return (
+        pq_pki.provider(Role.CLIENT, client, server, policy=CryptoPolicy()),
+        pq_pki.provider(Role.SERVER, server, client, policy=CryptoPolicy()),
+    )

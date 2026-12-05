@@ -42,6 +42,67 @@ An independent third-party reviewer remains an explicit assurance requirement.
 
 Each change has targeted regression coverage or is exercised by existing complete
 connection tests. Checks were rerun after the fixes and provider patch upgrade.
-No newly discovered critical/high-severity finding remains intentionally open in the
-remediated shipped path. Remaining limitations are in [the audit register](../SECURITY_AUDIT.md)
+For the critical-stage path, no newly discovered critical/high defect was intentionally
+left open at that stage; the second-stage partial findings below remain explicit. Remaining limitations are in [the audit register](../SECURITY_AUDIT.md)
 and [threat model](../THREAT_MODEL.md); tests are not formal verification.
+
+## Second-stage pass — 2026-12-05
+
+This is a separate attack-oriented pass by the same implementation agent, not an
+external independent review. The expanded execution surface (policy, ML-DSA loading,
+custody, lifecycle, admission, durable replay and release verification) was re-read
+against concrete misuse, failure and concurrent-state scenarios.
+
+New defects identified and remediated during this pass:
+
+1. Credential changes during encrypted readiness could precede Session handoff without
+   a final liveness check. Establishment now rechecks credentials/revocation/expiry
+   after readiness and subscriptions, before any application handler. A real TLS race
+   injection regression proves no client session is returned.
+2. Managed own-key revocation/rotation initially only blocked later I/O/new connections.
+   Active local streams now subscribe to invalidation; lifetime timers include managed
+   key/certificate expiry. Other processes still recheck persistent state on next I/O;
+   immediate cross-process notification is not claimed.
+3. Vault lock reentry could deadlock nested metadata checks. Reentrant thread/process
+   locking now has bounded acquisition, validated by an actual competing flock test.
+4. Key-file creation before metadata could leave unregistered crash leftovers. INACTIVE
+   metadata is reserved first, bounding incomplete imports and preventing activation.
+5. A secret resolver could leak its custom exception text. It now emits only a fixed
+   sanitized error; explicit regression checks exception context suppression.
+6. Cancellation of durable replay persistence could leave an unobserved future error.
+   Persistence remains shielded/reserved, with completion exceptions retrieved even
+   if the awaiting session is cancelled; handler dispatch still fails closed.
+7. Secondary unsubscribe/socket errors could interrupt cleanup. Security state clears
+   first; notification/socket cleanup failures emit only fixed event codes and cannot
+   reactivate sessions. Actual network socket-cleanup fault injection tests cover this.
+8. Metadata schema accepted boolean version1; strict integer version validation now
+   rejects it. Imports validate bounded trusted public material and actual consistency.
+9. Queue-cap rejection was conflated with fatal active-operation failure. New local work
+   rejected before queueing uses BackpressureError (nonfatal, no automatic retry);
+   actual operation/security/persistence failures remain fatal. No state/sequence is
+   changed by pre-queue rejection.
+10. The first independent PQ TLS test exposed real provider incompatibility rather
+    than success. Go's certificate-signature advertisement rejects strict ML-DSA mutual
+    TLS. This is preserved as negative coverage, and QX-005 is partial. Positive tests
+    separately prove bidirectional independent ML-DSA signatures and hybrid TLS with
+    explicit classical certificate policy. No negotiation override was introduced.
+
+The review also checked algorithm/purpose/identity confusion, bounded parser allocation,
+replay retention/clock rollback, no live-cache eviction, cross-session binding, retry
+boundaries, policy immutability, package isolation and release key substitution.
+Real peer key substitution proves authentication failures are never retried.
+The local Bandit subprocess exceptions are limited to fixed git commands with an
+absolute trusted executable, no shell and finite timeout in the offline release tool;
+no authentication/cryptographic exception is suppressed to satisfy tests.
+
+Remaining provider/assurance limitations are explicitly partial in the findings matrix.
+The implementation is experimental; this pass is not formal security analysis or
+independent cryptographic approval. Native-provider fuzzing, external review and
+broader load/platform verification remain required.
+
+A final termination check also found that close_timeout only bounded socket shutdown,
+while Session.close could wait on its writer lock for a longer write deadline. The
+complete Session.close await now has its own configured close deadline; expiration
+cancels the shared close task, invalidates state and releases resources. A real-network
+locked-writer regression verifies the short total deadline. Other admitted operations
+retain their existing independent deadlines.

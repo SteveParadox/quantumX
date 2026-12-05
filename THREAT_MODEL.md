@@ -1,60 +1,75 @@
 # Threat model
 
-## Scope and assumptions
+## Scope and trusted assumptions
 
-Scope is authenticated, bidirectional, online v3 application communication through the
-shipped TLSProvider/TLSStream/Session/Server paths. Trusted configuration includes the
-application code, installed provider, OS, RNG, clock, trust roots, independently obtained
-peer names/pins, credentials, secret-manager passphrases and trusted parent directories.
-Assume attackers can control all network bytes, timing, connection creation and unauthenticated
-metadata, and can run their own clients/servers. Authorized malicious peers may send any
-application frames and attempt resource exhaustion. They cannot alter trusted process
-memory/configuration under this model.
+The supported scope is online v3 communication on the tested Linux/Python/provider
+build, including optional local custody and durable replay. Network attackers control
+bytes, timing, unauthenticated metadata and connection attempts. Authorized malicious
+peers may send hostile authenticated messages and exhaust their configured budgets.
+Trusted inputs include the OS, RNG, provider code, application/extensions, administrative
+roots/pins/policy, private owned directories, secret manager and clock. The attacker
+cannot modify these or process memory within this model.
 
-Cryptographic claims depend on OpenSSL correctness and TLS 1.3 / X25519MLKEM768 security,
-ML-KEM-768 hardness and AES-256-GCM security under applicable usage bounds. Tests provide
-evidence, not proofs. The certificate/signature system is currently classical.
-
-| Threat | Implemented protection | Assumption / unresolved risk |
+| Threat | Implemented protection | Dependency / residual risk |
 |---|---|---|
-| Passive interception | TLS AES-256-GCM encrypts application payloads and framing | IPs, sizes and timing remain visible; no padding/anonymity |
-| Active MITM | TLS transcript signatures/Finished, chain validation, exact DNS SAN and SPKI pins | Trusted roots/configuration and classical signature hardness during establishment |
-| Peer impersonation / key substitution | Presented key must match independent pin and demonstrate TLS possession | Stolen authorized signing keys permit impersonation until revoked |
-| Future quantum adversary | Genuine X25519MLKEM768 required before establishment | Future active quantum attackers can defeat classical certificate authentication; no PQ authentication claim |
-| Harvest now, decrypt later | Ephemeral hybrid establishment protects recorded session confidentiality under ML-KEM assumptions | Does not protect stored plaintext, endpoint compromise, or future cryptanalytic failure of all components |
-| Downgrade | TLS 1.3, exact hybrid group/cipher/ALPN checked, no application fallback | Binding cannot constrain offers; classical negotiation terminates after TLS completion and before application confirmation |
-| Replay | TLS record sequencing plus atomic per-direction v3 sequence checks | Authorized peers can resubmit the same business operation in a fresh session; durable idempotency is application responsibility |
-| Key compromise | Fresh ephemeral provider exchanges, no session resumption API, terminal sessions, restricted encrypted key storage | No protection for an already compromised endpoint; no verified memory zeroization |
-| Malformed messages | TLS authenticates records, fixed framing, strict type/version/flags/length checks | OpenSSL parser correctness is provider-dependent |
-| Resource exhaustion | Deadlines, byte/message limits, bounded parsing, backpressure, admission cap | No global DDoS protection; TCP backlog/OS resources, handshake CPU and blocking application code require operational controls |
-| Cross-session confusion | Independent TLS keys, connection-local immutable identity/sequence state, no reconnect reuse | Business-level cross-session correlation/deduplication is not implemented |
-| Unauthorized identity substitution | No trust from incoming envelope; configured pin + exact SAN + roots | Administrative pin replacement is a trusted operation |
-| Concurrent/state failures | Event-loop ownership, directional locks, atomic receive commit, serialized startup, terminal failure cleanup | No multi-thread/event-loop sharing; handlers must cooperate with cancellation and avoid blocking |
-| Certificate revocation | Pin denylist; optional CRL_CHECK_ALL with fresh configured CRLs | No automatic OCSP/CRL fetching, live policy reload or immediate revocation of existing sessions |
-| Handler failure | Bounded dispatch, abort on handler exception/cancellation | Cannot roll back side effects already committed by a handler; transactionality belongs to application |
+| Passive interception | TLS 1.3 AES-256-GCM; framing/control inside records | Sizes, addresses and timing remain visible; no padding/anonymity |
+| Active MITM / identity substitution | TLS transcript signatures/Finished, strict PKI, exact SAN, independent pins, readiness | Provider/PKI correctness and trusted provisioning; no TOFU |
+| Quantum impersonation | Default requires ML-DSA-65 leaves and verified chain | ML-DSA assumptions and experimental draft TLS integration; classical profile lacks this protection; strict Go PQ TLS incompatible |
+| Harvest now, decrypt later | Fresh required X25519MLKEM768, AES-256 | Hybrid/provider hardness; no protection for stored plaintext or compromised endpoints |
+| Replay / downgrade | TLS sequencing, strict directional frames; optional durable IDs scoped to authenticated name/tenant/audience/channel | Raw Session alone has no business dedup across reconnects; retention finite; explicit classical auth is deliberate, not negotiated fallback |
+| Key compromise | Encrypted local keys, purpose/expiry/revocation; independent ephemeral TLS | Active memory compromise reveals active state; stolen authorized credentials permit future impersonation until invalidated |
+| Forward secrecy | Fresh ephemeral TLS, resumption/tickets/cache disabled, no PSK API | Long-term credential theft alone does not recover recorded traffic under hybrid assumptions; no PCS claim |
+| Cross-session/protocol confusion | Fresh TLS secrets; RFC 9266 binding; fixed ALPN; contextual application signatures | Public binding proves nothing without authenticated Session; exporter data is not secret |
+| Malformed messages | Authenticated bounded binary schemas, exact lengths/flags/types, absolute deadlines | Provider parser correctness; fuzzing covers Python parsers, not native-provider memory safety |
+| Resource exhaustion | Admission/token budgets, queues, buffer/message/traffic caps, crypto handshake cap, cooperative deadlines | No global DDoS/fair scheduling guarantee; OS/network edge limits and trusted blocking code remain deployment concerns |
+| Concurrent execution / partial state | Event-loop ownership, directional locks, SQLite atomic reservation, file locks and terminal failure | No sharing sessions across loops/threads; no handler rollback or exactly-once transaction guarantee |
+| Revocation and expiry | Pin denylist, optional CRLs, live subscriptions, I/O checks, independent expiry timer | No automatic CRL/OCSP or issuance; other processes observe own-key changes at next I/O; offline rollback defeats local state |
+| Disk theft / key persistence | Maintained encrypted PKCS#8, external passphrase, file modes, atomic writes | Passphrase entropy/KDF/library; no HSM/secure-memory guarantee, secure physical erase or attacker-controlled storage protection |
+| Clock / restart / backup | Durable clock highwater rejects rollback, live replay retention, tombstoned key states | Trusted wall clock/storage; replay DB or metadata rollback by administrator is outside protection; restore must preserve current invalidation history |
+| Supply chain | Locked hashed deps, static/advisory/secret scans, pinned actions, SBOM and signed-manifest interfaces | Point-in-time checks only; hosted jobs have not run; provision release trust independently |
 
-## Provider-dependent guarantees
+## Precise cryptographic properties
 
-TLS handles key generation, ML-KEM key checks/implicit rejection, encapsulation/decapsulation,
-the standardized hybrid combiner, key-schedule labels, directional secrets, CertificateVerify,
-Finished, AEAD nonce uniqueness, record authentication and key update processing.
-The application neither reproduces those mechanisms nor extracts traffic secrets.
-The conservative one-GiB/one-million-message/hour session caps are additional controls,
-not an independent analysis or certification of OpenSSL's encryption usage limits.
+OpenSSL owns ephemeral key generation, FIPS 203 operations, standardized hybrid
+combining and TLS labels/traffic secrets/Finished/record validation. Application code
+never derives traffic keys from transcripts or metadata. TLS directional reflection
+and independent-session ciphertext tests support isolation, not a formal proof.
 
-The current PKI verifier validates chains, signature constraints and validity through
-OpenSSL's default verification with X509_STRICT, then enforces exact SAN, leaf usage,
-allowed key type/strength, pre-provisioned pin and explicit pin revocation. TLS server
-requires a client certificate. No callback converts chain errors into success.
+Long-term certificate-key compromise after session termination should not decrypt
+recorded sessions under TLS/hybrid assumptions. Active-session traffic-state theft
+can expose that session. Fresh reconnects restore confidentiality only after endpoint
+recovery and trusted credential replacement; no post-compromise ratchet is implemented.
+PQ confidentiality and PQ authentication are separate. Classical compatibility remains
+vulnerable to future active quantum forgery. No composite/hybrid signature is invented.
 
-## Exclusions and deployment gates
+Resumption is intentionally unavailable. A future implementation must assess ticket
+key compromise, PSK retention, fresh hybrid exchange, early-data replay and policy
+revalidation. Incoming backend KeyUpdate handling is not independently certified/tested
+here, and application-initiated KeyUpdate cannot be requested through this binding.
+Maximum traffic/message/time budgets terminate sessions before reuse/exhaustion.
 
-No formal verification, independent external audit, production certification, traffic
-analysis resistance, endpoint malware resistance, key escrow protection, hardware key
-isolation, guaranteed erasure, store-and-forward security or globally durable exactly-once
-delivery is claimed. ML-DSA/hybrid authentication remains future work.
+## Replay and operational limits
 
-Before production consideration: obtain external cryptographic review, validate the
-exact provider/platform build, expand fuzzing and interoperability, establish automated
-revocation/rotation procedures, stress/load-test bounded memory/CPU, protect the service
-with operational rate limits, and monitor dependency/provider advisories.
+ApplicationChannel checks authenticated channel binding and independently configured
+scope/freshness before durable reservation. ReplayStore keys by tenant, audience,
+authenticated stable peer name and message ID, retaining through expiry plus skew.
+Same ID within that validity cannot execute twice across connections/restarts sharing
+this store. Reservation occurs before the handler: crashes may lose delivery. Expired
+messages fail freshness even after eviction; fresh new operations reusing a historic
+ID after retention need a separate business idempotency policy. No distributed or
+indefinite deduplication claim is made. Old backup restoration must never erase newer
+replay/revocation state.
+
+The local soak/flood/fuzz runs are bounded experiments. They do not establish service
+capacity, fairness under distributed attack, side-channel resistance, native memory
+safety or immunity to resource exhaustion. Monotonic asyncio deadlines require a
+responsive event loop; slow filesystems, CPU-blocking extensions or cancellation-ignoring
+handlers require supervisor/worker-process limits.
+
+## Assurance gates
+
+External independent cryptographic review, broader provider/network/platform
+interoperability and operational validation are outstanding. No formal verification,
+FIPS validation, production certification, secure zeroization, hardware custody,
+traffic-analysis resistance or endpoint-malware protection is claimed. The critical
+PR #1 is merged; second-stage properties apply only to this proposed branch until merge.
