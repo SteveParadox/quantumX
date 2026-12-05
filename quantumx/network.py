@@ -94,6 +94,7 @@ class _Connection:
     handshaking: bool = True
     principal: str | None = None
     released: bool = False
+    network_released: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,12 +186,12 @@ class Server:
             await listener.start_serving()
             if self._closing:
                 raise ConfigurationError("Server closed during startup")
-        except BaseException:
+        except BaseException as error:
             if listener is not None:
                 listener.close()
                 if self._server is listener:
                     self._server = None
-            if self._closing and not asyncio.current_task().cancelling():
+            if self._closing and not isinstance(error, asyncio.CancelledError):
                 raise ConfigurationError("Server closed during startup") from None
             raise
         finally:
@@ -215,15 +216,23 @@ class Server:
 
     @classmethod
     def _abort_connection(cls, record):
+        if record.network_released:
+            return
+        record.network_released = True
         try:
-            if record.session is not None:
-                record.session.abort()
-            elif record.stream is not None:
-                record.stream.abort()
+            if record.stream is not None and record.stream.state not in (
+                State.FAILED,
+                State.CLOSED,
+            ):
+                if record.session is not None:
+                    record.session.abort()
+                else:
+                    record.stream.abort()
         except Exception:
             pass  # Still attempt the independently owned socket cleanup.
         finally:
-            cls._abort_socket(record)
+            if not record.writer.is_closing():
+                cls._abort_socket(record)
 
     def _release(self, record):
         if record.released:
@@ -239,10 +248,7 @@ class Server:
                 self._identities[record.principal] = count
             else:
                 del self._identities[record.principal]
-        if record.stream is None or record.stream.state not in (State.FAILED, State.CLOSED):
-            self._abort_connection(record)
-        else:
-            self._abort_socket(record)
+        self._abort_connection(record)
 
     def _completed(self, record, task):
         try:
@@ -360,6 +366,9 @@ class Server:
             # cancellation, but it cannot regain its authenticated transport.
             for record in records:
                 if record is initiator:
+                    continue
+                if record.task is not None and record.task.done():
+                    self._completed(record, record.task)
                     continue
                 self._abort_connection(record)
                 forced += 1
