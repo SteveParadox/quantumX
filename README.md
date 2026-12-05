@@ -15,7 +15,7 @@ main commit c6bcc83d64a35fcc018632c22ca6197087a26414. See the
 [19-finding remediation matrix](docs/HIGH_SEVERITY_REMEDIATION.md) for evidence and blockers.
 The phase is not declared complete: initiating TLS KeyUpdate is unavailable through
 the binding; strict PQ TLS interoperability with Go is incompatible; hosted CI has
-failed before starting jobs. No fallback conceals these limitations.
+failed before executing steps. No fallback conceals these limitations.
 
 ## Verify
 

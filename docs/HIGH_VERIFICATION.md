@@ -79,3 +79,18 @@ persists after the critical merge; no reason or remedy is inferred without diagn
 Two builds with SOURCE_DATE_EPOCH=1796453193 produced identical wheel bytes and,
 after bounded tar/gzip metadata normalization, identical source archive bytes.
 This comparison covers this Linux environment, not all platforms/toolchains.
+
+## Published branch hosted verification
+
+[PR #2 run47495629714](https://github.com/SteveParadox/quantumX/actions/runs/47495629714)
+and [push47495563672](https://github.com/SteveParadox/quantumX/actions/runs/47495563672)
+report failure. Unlike the historical main startup_failure, these expose three matrix
+job records. All have empty steps, runner_id0 and no runner name; job-log retrieval
+returns404 BlobNotFound. No test/build/security step executed, and no diagnostic
+reason is available through the connected API. This is a hosting execution blocker,
+not evidence that a test failed or passed. Owner inspection remains necessary.
+
+Clean-checkout runtime SBOM and source-commit manifest packaging also ran locally.
+Repeating package_release.py preserved identical manifest bytes (idempotent provider
+metadata). No production release key was generated, and no artifact was signed or
+published. Detached signing/verification remains covered with real ephemeral test keys.
