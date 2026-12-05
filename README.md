@@ -3,7 +3,7 @@
 **Experimental. Independent cryptographic review and broader validation are required.
 No formal verification, FIPS validation or production certification is claimed.**
 
-Package 0.4.0 hardens the v3 communication foundation: TLS 1.3 with actual
+Package 0.5.0 hardens the v3 communication foundation: TLS 1.3 with actual
 X25519MLKEM768 establishment, AES-256-GCM records, mutual verified X.509 identities,
 independently configured DNS SANs and SPKI pins. The default authentication policy
 requires ML-DSA-65 endpoint keys and an ML-DSA-65 verified certificate chain.
@@ -42,7 +42,7 @@ OpenSSL owns cryptographic protocol operations; application framing, admission a
 
 Supported tested environment: Linux x86-64, Python 3.12.16, uv 0.13.9,
 pyOpenSSL 26.5.1, cryptography 51.0.1 / bundled OpenSSL 4.1.1, Go 1.27.4.
-Python 3.13/3.14 are configured in CI but not verified locally. Linux procfs is
+Python 3.13/3.14 are also tested locally; only CPython3.12 through3.14 is supported. Linux procfs is
 required for the current ML-DSA TLS credential-loading bridge.
 
 ```sh
@@ -68,10 +68,11 @@ the root. Never derive trust from incoming certificates, envelopes or addresses.
 
 ```python
 from pathlib import Path
-from quantumx import PEMKeyStore, PinnedPeer, Role, TLSProvider, connect
+from quantumx import PEMKeyStore, PersistentRevocations, PinnedPeer, Role, TLSProvider, connect
 
-async def exchange(passphrase: bytes):
-    provider = TLSProvider(
+async def exchange(passphrase: bytes, revocations: PersistentRevocations):
+    provider = await TLSProvider.create_async(
+        revocations=revocations,
         role=Role.CLIENT,
         keys=PEMKeyStore(Path("client-chain.pem"), Path("client.key"), passphrase),
         trust_roots=Path("roots.pem"),
@@ -91,11 +92,13 @@ secret manager, not source, command arguments, environment dumps or logs.
 
 The executable echo example prompts only through protected getpass, or accepts a
 bounded passphrase through a dedicated inherited `--password-fd N` (N >= 3).
-Both client and server require independently configured trust:
+Both endpoints require independently configured trust and existing persistent
+revocation authorities. Bootstrap them offline following [the state guide](docs/AUTHORITATIVE_STATE.md);
+normal startup never initializes missing history:
 
 ```sh
-uv run python demo.py server --cert server-chain.pem --key server.key --ca roots.pem --peer-name client.example --peer-spki CLIENT_SPKI_SHA256
-uv run python demo.py client --cert client-chain.pem --key client.key --ca roots.pem --peer-name server.example --peer-spki SERVER_SPKI_SHA256
+uv run python demo.py server --cert server-chain.pem --key server.key --ca roots.pem --revocation-state server-state/peers.db --checkpoint server-checkpoints/peers.checkpoint --peer-name client.example --peer-spki CLIENT_SPKI_SHA256
+uv run python demo.py client --cert client-chain.pem --key client.key --ca roots.pem --revocation-state client-state/peers.db --checkpoint client-checkpoints/peers.checkpoint --peer-name server.example --peer-spki SERVER_SPKI_SHA256
 ```
 
 For deliberately classical certificates, configure `CryptoPolicy.classical_compatibility()`
@@ -108,7 +111,7 @@ are unavailable and fail explicitly; no invented composite signature is offered.
 Session provides bounded ordered send/receive/dispatch above authenticated TLS.
 `channel_binding()` exposes the public RFC 9266 binding, never traffic secrets.
 For replay-sensitive operations, use ApplicationChannel with a private persistent
-ReplayStore and independently configured MessagePolicy tenant/audience. Durable
+ReplayStore with an independently protected Checkpoint and fixed MessagePolicy tenant/audience. Durable
 reservation precedes handlers, survives reconnect/restart, and is separate from
 business transaction idempotency. See [message specification](docs/PROTOCOL.md).
 
@@ -136,3 +139,18 @@ high-severity PR #2 and preserves its cryptographic policies. GitHub's account b
 lock prevents hosted execution. The owner requested merging after local review;
 this does not establish hosted verification. R-009 stays open until the full matrix
 runs successfully. The implementation remains experimental. See the [joint PR review](docs/PR_REVIEW.md).
+
+## Authoritative state in0.5.0
+
+Live credential checks run off-loop with bounded1-second default authority leases,
+including idle cross-process revocation checks. TLS requires an explicitly configured
+persistent peer-revocation authority. Replay stores persist their complete policy and
+reject lost/rolled-back state instead of silently recreating it. DeploymentGate adds
+current administrative release authorization beyond signature verification.
+
+See the [findings matrix](docs/AUTHORITATIVE_FINDINGS.md), [state/recovery and migration
+contract](docs/AUTHORITATIVE_STATE.md) and [verification](docs/AUTHORITATIVE_VERIFICATION.md).
+File checkpoints are independently protected commit markers, not hardware anti-rollback
+roots: co-restoring DB and checkpoint, selective table restores and privileged edits
+remain outside the trust boundary. Lost history is not repaired by discarding it.
+The v3 wire remains compatible; explicit authority bootstrap is a deliberate API change.

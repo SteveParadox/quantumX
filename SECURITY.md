@@ -25,9 +25,11 @@ inputs. Prefer a high-entropy secret-manager passphrase, owned 0700 directories 
 length is not entropy. Python/OpenSSL memory cannot guarantee secret zeroization.
 A compromised process, root account or malicious trusted extension can access secrets.
 
-Peer Revocations invalidate subscribed live sessions and block subsequent I/O.
-Managed own-key rotation/revocation invalidates subscribed sessions; other vault
-instances/processes observe persistent invalidation on the next I/O guard. Cert/key
+Persistent peer revocation and managed own-key invalidation have process-local
+notification acceleration plus bounded off-loop authority checks for idle and active
+sessions. Other local workers observe successful durable changes within their
+configured authority lease, assuming event-loop progress. No synchronous storage I/O
+runs in the fast guard. Cert/key
 expiry has an independent timer. New credentials/certificates require a new provider
 and reconnection. Revocation is never evicted to make room; full registries fail closed.
 Static pin denylists and optional fresh CRL_CHECK_ALL remain supported. There is no
@@ -73,3 +75,23 @@ request does not resolve R-009 or imply production certification. Linux/procfs,
 responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
 assumptions; arbitrary worker termination and cross-process instantaneous revocation
 are not implemented. quantumX remains experimental.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](docs/AUTHORITATIVE_STATE.md), [five-finding register](docs/AUTHORITATIVE_FINDINGS.md)
+and [current local verification](docs/AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

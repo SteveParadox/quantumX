@@ -25,7 +25,7 @@ cannot modify these or process memory within this model.
 | Concurrent execution / partial state | Event-loop ownership, directional locks, SQLite atomic reservation, file locks and terminal failure | No sharing sessions across loops/threads; no handler rollback or exactly-once transaction guarantee |
 | Revocation and expiry | Pin denylist, optional CRLs, live subscriptions, I/O checks, independent expiry timer | No automatic CRL/OCSP or issuance; other processes observe own-key changes at next I/O; offline rollback defeats local state |
 | Disk theft / key persistence | Maintained encrypted PKCS#8, external passphrase, file modes, atomic writes | Passphrase entropy/KDF/library; no HSM/secure-memory guarantee, secure physical erase or attacker-controlled storage protection |
-| Clock / restart / backup | Durable clock highwater rejects rollback, live replay retention, tombstoned key states | Trusted wall clock/storage; replay DB or metadata rollback by administrator is outside protection; restore must preserve current invalidation history |
+| Clock / restart / backup | Durable clock highwater rejects rollback, live replay retention, tombstoned key states | Trusted wall clock/storage; DB-only rollback is rejected against independent current checkpoints; co-rollback/selective restores and vault-metadata rollback are outside protection |
 | Supply chain | Locked hashed deps, static/advisory/secret scans, pinned actions, SBOM and signed-manifest interfaces | Point-in-time checks only; hosted jobs have not run; provision release trust independently |
 
 ## Precise cryptographic properties
@@ -104,3 +104,23 @@ request does not resolve R-009 or imply production certification. Linux/procfs,
 responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
 assumptions; arbitrary worker termination and cross-process instantaneous revocation
 are not implemented. quantumX remains experimental.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](docs/AUTHORITATIVE_STATE.md), [five-finding register](docs/AUTHORITATIVE_FINDINGS.md)
+and [current local verification](docs/AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

@@ -130,10 +130,13 @@ copies fail validation, never establish authorization from message metadata.
 
 Retention ends after accepted expiry + configured skew; only expired rows are evicted.
 No security-weakening live-cache eviction occurs. Capacity defaults10000/max100000;
-worker admission defaults8/max16, lock wait50ms, DB limit8192pages (~32MiB plus bounded
+worker admission defaults8/max16, advisory lock wait200ms plus SQLite wait50ms,
+DB limit8192pages (~32MiB plus bounded
 rollback journal/SQLite overhead). Clock rollback fails closed. The parent must be
-owned0700 and DB0600. Trusted storage/clock and preserving latest state through restore
-are prerequisites. No distributed exactly-once or indefinite business-ID dedup exists.
+owned0700 and DB0600. ReplayStore requires an independent Checkpoint and explicit
+one-time bootstrap. Complete MessagePolicy/capacity must match on every open. Missing
+history is never silently recreated; normal opens use SQLite mode=rw. Trusted
+storage/clock and preserving the authoritative database/checkpoint pair are prerequisites. No distributed exactly-once or indefinite business-ID dedup exists.
 
 Additional operational defaults: authentication/readiness deadline5s, idle60s,
 pending operations16(max64), handshakes8(max1024), source/identity connections16,
@@ -188,3 +191,23 @@ Server.close returns ShutdownResult, a historical deadline snapshot, not a promi
 that arbitrary Python workers have stopped. health pending_handlers remains live;
 active_connections/owned_transports count network resources. In-progress non-serving
 listener creation is reported as startup_pending and closed upon its eventual return.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](AUTHORITATIVE_STATE.md), [five-finding register](AUTHORITATIVE_FINDINGS.md)
+and [current local verification](AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

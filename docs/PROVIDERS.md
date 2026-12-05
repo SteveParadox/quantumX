@@ -66,8 +66,11 @@ in both roles. This is not evidence of independent full-PQ TLS interoperability.
 AuthenticationProvider separates authorization from discovery. No certificate override
 callback can turn chain failures into success. Revoked pins override allowed pins;
 optional supplied CRL bundles enable CRL_CHECK_ALL and missing/stale CRLs fail closed.
-No online OCSP/CRL fetch is implemented. Revocations provide bounded live subscriptions
-and per-I/O checks; see custody documentation for local credential changes.
+No online OCSP/CRL fetch is implemented. An explicit durable RevocationAuthority is
+mandatory; PersistentRevocations supplies checkpointed local persistence. Process-local
+Revocations is a notification utility and cannot satisfy TLS policy. Authority checks
+run in bounded workers, including for idle sessions, while the fast guard enforces
+monotonic lease/credential expiration without filesystem I/O.
 
 CryptographicProvider, AuthenticationProvider, KeyStore, SignatureProvider and
 SigningHandle are trusted adapter interfaces. Local KeyHandle separates public metadata
@@ -115,3 +118,23 @@ request does not resolve R-009 or imply production certification. Linux/procfs,
 responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
 assumptions; arbitrary worker termination and cross-process instantaneous revocation
 are not implemented. quantumX remains experimental.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](AUTHORITATIVE_STATE.md), [five-finding register](AUTHORITATIVE_FINDINGS.md)
+and [current local verification](AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

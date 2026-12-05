@@ -42,6 +42,7 @@ def test_qx004_identity_key_substitution_rejected_even_with_valid_chain(pki):
 def test_qx004_self_asserted_name_does_not_override_expected_name(pki):
     client, server = pki.issue("client.test"), pki.issue("attacker.test")
     cp = TLSProvider(
+        revocations=pki.revocations,
         policy=CryptoPolicy.classical_compatibility(),
         role=Role.CLIENT,
         keys=client.keys,
@@ -67,6 +68,7 @@ def test_revoked_pin_is_rejected(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     pin = spki_pin(server.cert)
     cp = TLSProvider(
+        revocations=pki.revocations,
         policy=CryptoPolicy.classical_compatibility(),
         role=Role.CLIENT,
         keys=client.keys,
@@ -116,6 +118,7 @@ def test_no_unencrypted_or_mismatched_private_key(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     with pytest.raises(ConfigurationError):
         TLSProvider(
+            revocations=pki.revocations,
             policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=replace(client.keys, private_key=server.keys.private_key),
@@ -131,6 +134,7 @@ def test_wrong_key_password_fails_closed(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     with pytest.raises(ConfigurationError):
         TLSProvider(
+            revocations=pki.revocations,
             policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=replace(client.keys, password=b"wrong-password-long"),

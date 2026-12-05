@@ -33,8 +33,11 @@ Keep the exact provider build/platform provenance with artifacts; a runtime SBOM
 not fully enumerate operating-system libraries or prove provider certification.
 
 Detached signing uses an independently provisioned active RELEASE-purpose KeyHandle
-and `quantumx.release.sign_manifest`. Verification requires separately trusted public
+and `quantumx.release.sign_manifest`. Low-level origin/integrity verification requires separately trusted public
 ML-DSA-65 key/SPKI pin/key ID and `verify_manifest(directory,manifest,signature,public,pin,id)`.
+Deployment authorization MUST additionally use DeploymentGate and an independently
+administered current allowlist/floor/checkpoint; an old signature alone grants no
+installation permission. See AUTHORITATIVE_STATE.md for the exact trust/recovery contract.
 Context binds the release identity, audience quantumx-artifacts and release-signing
 purpose. Verify the signature before bounded canonical manifest/path/hash checks.
 Modified artifacts, altered manifests, substituted keys and unauthorized-purpose keys
@@ -58,3 +61,23 @@ parser/failure and artifact checks. Do not blindly upgrade a TLS draft or change
 algorithm identifiers. Retire algorithms through a new explicit policy revision and
 provider replacement; no fallback is allowed. Set deployment-specific response SLAs;
 this experimental repository promises no unsupported operational SLA.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](AUTHORITATIVE_STATE.md), [five-finding register](AUTHORITATIVE_FINDINGS.md)
+and [current local verification](AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

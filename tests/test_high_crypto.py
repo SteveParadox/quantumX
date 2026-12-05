@@ -62,6 +62,7 @@ def test_qx005_classical_identity_cannot_satisfy_default_pq_policy(pki):
     client = pki.issue("client.test")
     with pytest.raises(ConfigurationError):
         TLSProvider(
+            revocations=pki.revocations,
             role=Role.CLIENT,
             keys=client.keys,
             trust_roots=pki.ca,

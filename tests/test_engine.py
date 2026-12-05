@@ -311,6 +311,7 @@ def test_client_unknown_identity_never_reaches_application_handler(pki):
     async def scenario():
         client, server = pki.issue("client.test"), pki.issue("server.test")
         cp = TLSProvider(
+            revocations=pki.revocations,
             policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=client.keys,

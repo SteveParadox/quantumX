@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import stat
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -24,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from cryptography.x509.oid import NameOID
 
 from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
+from .files import atomic_private_write, strict_object
 from .identity import ENCRYPTED_PRIVATE_KEY_HEADER, PEMKeyStore, validate_dns_name
 from .revocation import Revocations
 from .signatures import MLDSA65, SignatureContext
@@ -78,25 +78,6 @@ class KeyCustody(Protocol):
     def destroy(self, key_id: str) -> None: ...
 
 
-def atomic_private_write(path: Path, data: bytes):
-    fd, temporary = tempfile.mkstemp(dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            os.fchmod(stream.fileno(), 0o600)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-
 def private_read(path: Path, limit: int) -> bytes:
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     fd = os.open(path, flags)
@@ -113,15 +94,6 @@ def private_read(path: Path, limit: int) -> bytes:
         if len(result) > limit:
             raise ResourceLimitError("Private storage file exceeds its bound")
         return result
-
-
-def strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ConfigurationError("Duplicate metadata key")
-        result[key] = value
-    return result
 
 
 class EncryptedKeyVault:
@@ -554,6 +526,11 @@ class VaultTLSCredentials:
         with vault._locked():
             self._active_record()
             return vault.subscribe(self.handle.key_id, callback)
+
+    def subscribe_local(self, pin, callback):
+        # No metadata or file locking here. The transport independently checks
+        # authoritative purpose/lifecycle off-loop before and after subscription.
+        return self.handle._vault._invalidations.subscribe(pin, callback)
 
     def configure(self, context):
         vault = self.handle._vault

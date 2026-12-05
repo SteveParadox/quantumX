@@ -10,6 +10,7 @@ from .errors import ConfigurationError
 
 
 class Event(StrEnum):
+    AUTHORITY_FAILED = "authority_failed"
     ADMITTED = "admitted"
     REJECTED = "rejected"
     HANDSHAKE_FAILED = "handshake_failed"

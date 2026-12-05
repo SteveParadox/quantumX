@@ -41,7 +41,9 @@ private/public consistency and expiry. rotate(old,new) atomically retires the ol
 and activates an inactive same-purpose/algorithm key; new provider/certificate/pin
 provisioning and reconnect follow. Revoked, retired, destroyed and expired keys cannot
 sign or establish new TLS. Revocation/rotation notify local live sessions; other
-vault processes check persistent state at the next I/O guard. Cert/key expiry caps
+vault processes check persistent state in bounded workers even for idle sessions.
+The default monotonic credential lease is1s (maximum5s), with fail-closed expiry.
+The fast I/O guard performs no storage work. Cert/key expiry caps
 connection lifetime. Local mutation and subscriptions are bounded/serialized.
 
 Destroy commits revocation before unlinking encrypted data and retaining a tombstone.
@@ -74,3 +76,23 @@ validate identity/pins/expiry and preserve newer invalidations. No automatic rol
 escrow, passphrase recovery, external KMS/HSM/OS adapter or secure-memory guarantee is
 implemented. External providers should implement KeyStore/SigningHandle contracts using
 non-exportable handles and their native activation/revocation controls; review is required.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](AUTHORITATIVE_STATE.md), [five-finding register](AUTHORITATIVE_FINDINGS.md)
+and [current local verification](AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

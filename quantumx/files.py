@@ -3,6 +3,7 @@
 import os
 import stat
 import sys
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -44,3 +45,31 @@ def credential_file(path: Path, *, limit: int, private=False):
                 raise ConfigurationError("Credential changed during loading")
     except (OSError, ValueError, TypeError):
         raise ConfigurationError("Cannot safely load credential file") from None
+
+
+def atomic_private_write(path: Path, data: bytes):
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def strict_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ConfigurationError("Duplicate metadata key")
+        result[key] = value
+    return result

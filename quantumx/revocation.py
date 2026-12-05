@@ -3,12 +3,29 @@
 import re
 import threading
 from collections.abc import Callable
+from typing import Protocol, runtime_checkable
 
 from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
 from .telemetry import DEFAULT_TELEMETRY, Event
 
 
+@runtime_checkable
+class RevocationAuthority(Protocol):
+    durable: bool
+
+    def check(self, pin: str): ...
+    def check_local(self, pin: str): ...
+    def subscribe(self, pin: str, callback: Callable) -> Callable: ...
+
+
 class Revocations:
+    """Process-local notifications; never an authoritative TLS revocation backend."""
+
+    durable = False
+
+    def check_local(self, pin):
+        self.check(pin)
+
     def __init__(self, capacity: int = 1024):
         if type(capacity) is not int or not 1 <= capacity <= 65536:
             raise ConfigurationError("Invalid revocation capacity")
@@ -53,3 +70,62 @@ class Revocations:
                 self._callbacks.pop(token, None)
 
         return unsubscribe
+
+
+class PersistentRevocations:
+    """Authoritative bounded revocations shared across workers, with no tombstone eviction.
+
+    Synchronous administration methods belong off the event loop. TLSStream polls
+    check() through bounded workers even for idle sessions; callbacks are acceleration.
+    """
+
+    durable = True
+
+    def __init__(self, path, checkpoint, *, capacity=1024, create=False):
+        from .checkpoint import ProtectedState
+
+        self._notifications = Revocations(capacity)
+        self._state = ProtectedState(
+            path,
+            checkpoint,
+            {"schema": "quantumx-revocations/1", "capacity": capacity},
+            create=create,
+        )
+        self._capacity = capacity
+        if create:
+            with self._state.transaction(write=True) as db:
+                db.execute("CREATE TABLE revoked(pin TEXT PRIMARY KEY) WITHOUT ROWID")
+        with self._state.transaction() as db:
+            if db.execute("SELECT count(*) FROM revoked").fetchone()[0] > capacity:
+                raise AuthenticationError("Invalid revocation capacity")
+
+    @classmethod
+    def create(cls, path, checkpoint, *, capacity=1024):
+        return cls(path, checkpoint, capacity=capacity, create=True)
+
+    def check(self, pin):
+        if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
+            raise ConfigurationError("Invalid revocation identity")
+        with self._state.transaction() as db:
+            if db.execute("SELECT 1 FROM revoked WHERE pin=?", (pin,)).fetchone():
+                raise AuthenticationError("Identity was revoked")
+
+    def check_local(self, pin):
+        self._notifications.check(pin)
+
+    def revoke(self, pin):
+        if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
+            raise ConfigurationError("Invalid revocation identity")
+        with self._state.transaction(write=True) as db:
+            exists = db.execute("SELECT 1 FROM revoked WHERE pin=?", (pin,)).fetchone()
+            if (
+                not exists
+                and db.execute("SELECT count(*) FROM revoked").fetchone()[0] >= self._capacity
+            ):
+                raise ResourceLimitError("Revocation registry is full; no entry was evicted")
+            db.execute("INSERT OR IGNORE INTO revoked VALUES(?)", (pin,))
+        self._notifications.revoke(pin)
+
+    def subscribe(self, pin, callback):
+        # Acceleration, not authority: callers must validate before publishing identity.
+        return self._notifications.subscribe(pin, callback)
