@@ -233,7 +233,8 @@ class EncryptedKeyVault:
                     not isinstance(public, expected)
                     or public.public_bytes(
                         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-                    ).hex() != record.public_spki
+                    ).hex()
+                    != record.public_spki
                     or (record.algorithm == "Ed25519" and record.purpose != KeyPurpose.TRANSPORT)
                 ):
                     raise ConfigurationError("Inconsistent key metadata")

@@ -220,8 +220,6 @@ class TLSStream:
         try:
             async with asyncio.timeout(self.limits.handshake_timeout):
                 while True:
-                    if self._tls is None:
-                        raise StateError("TLS connection is closed")
                     try:
                         self._tls.do_handshake()
                         self._flush()
@@ -289,8 +287,6 @@ class TLSStream:
     async def _read_plain(self, count: int) -> bytes:
         result = bytearray()
         while len(result) < count:
-            if self._tls is None:
-                raise StateError("TLS connection is closed")
             try:
                 chunk = self._tls.recv(min(READ_CHUNK, count - len(result)))
                 if not chunk:
@@ -310,8 +306,6 @@ class TLSStream:
     async def _write_plain(self, data: bytes):
         offset = 0
         while offset < len(data):
-            if self._tls is None:
-                raise StateError("TLS connection is closed")
             # TLS 1.3 has no renegotiation. Unexpected WANT_READ/WRITE is fatal.
             sent = self._tls.send(data[offset : offset + READ_CHUNK])
             if sent <= 0:

@@ -17,6 +17,27 @@ The phase is not declared complete: initiating TLS KeyUpdate is unavailable thro
 the binding; strict PQ TLS interoperability with Go is incompatible; hosted CI has
 failed before executing steps. No fallback conceals these limitations.
 
+## Architecture and assurance at a glance
+
+~~~mermaid
+flowchart TD
+    A[Application handler] --> M[Bounded session and framing]
+    A --> R[Replay-sensitive application channel]
+    R --> S[(SQLite replay reservations)]
+    R --> M
+    M --> T[Authenticated TLS transport]
+    P[Local trust policy and peer pins] --> T
+    K[Encrypted key custody] --> T
+    T --> O[OpenSSL TLS 1.3 hybrid key establishment]
+    O --> N[Network]
+~~~
+
+OpenSSL owns cryptographic protocol operations; application framing, admission and durable replay are separate boundaries. Strict PQ authentication trades interoperability for explicit algorithm assurance. Local SQLite reservations are not distributed exactly-once delivery.
+
+**Recorded evidence:** the [high-stage verification report](docs/HIGH_VERIFICATION.md) documents a local 146-test run, one million parser fuzz executions and a 60-second concurrent loopback soak. These are historical measurements in the stated environment, not results of the current documentation edit. Hosted CI startup failure, strict Go PQ TLS interoperability and binding-level KeyUpdate limitations remain explicitly documented.
+
+**Benchmark extension:** use the pinned verification environment and existing soak command below; record handshake p50/p95/p99, message throughput, peak RSS, concurrency and admission rejections with fixed payloads and durations. Report classical-compatibility and strict PQ authentication separately. Retain raw output and commit identity. Line coverage, external security review and production deployment certification are not established by the recorded fuzz coverage.
+
 ## Verify
 
 Supported tested environment: Linux x86-64, Python 3.12.16, uv 0.13.9,
