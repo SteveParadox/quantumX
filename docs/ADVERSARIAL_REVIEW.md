@@ -165,3 +165,13 @@ Authoritative managed purpose, canonical metadata and expected-SPKI checks were 
 with locked lifecycle revalidation and encrypted snapshot loading; the filesystem
 adapter still rejects concurrent source mutation before activation. All194 combined
 tests pass. PR #3's branch and separate lifecycle implementation remain untouched.
+
+Joint PR review (2026-12-05): see [review evidence](PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

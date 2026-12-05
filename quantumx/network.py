@@ -98,6 +98,20 @@ class AcceptedConnection:
     principal: str | None = None
 
 
+@dataclass(frozen=True)
+class ShutdownResult:
+    """Snapshot at the shared deadline; health reports current worker/resource counts."""
+
+    forced_connections: int
+    pending_handlers: int
+    startup_pending: bool
+    listener_closed: bool
+
+    @property
+    def complete(self) -> bool:
+        return not (self.pending_handlers or self.startup_pending or not self.listener_closed)
+
+
 class Server:
     def __init__(
         self,
@@ -116,6 +130,8 @@ class Server:
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
         self._starting = False
+        self._startup_done = asyncio.Event()
+        self._startup_done.set()
         self._admission = Admission(admission)
         self._handshaking = 0
         self._identities = {}
@@ -135,6 +151,8 @@ class Server:
             "active": len(self._connections),
             "owned_transports": len(self._connections),
             "unresponsive_tasks": len(self._unresponsive),
+            "pending_handlers": sum(not task.done() for task in self._tasks),
+            "startup_pending": self._starting,
             "counters": self._telemetry.counters,
             "handshaking": self._handshaking,
             "accepted": self._accepted,
@@ -156,17 +174,35 @@ class Server:
         if self._server is not None or self._closing or self._starting:
             raise ConfigurationError("Server cannot be restarted")
         self._starting = True
+        self._startup_done.clear()
+        listener = None
         try:
+            # Publish listener ownership before it can accept connections.
             listener = await asyncio.start_server(
-                self._admit, host, port, limit=32768, backlog=self.limits.max_connections
+                self._admit,
+                host,
+                port,
+                limit=32768,
+                backlog=self.limits.max_connections,
+                start_serving=False,
             )
             if self._closing:
-                listener.close()
-                await listener.wait_closed()
                 raise ConfigurationError("Server closed during startup")
             self._server = listener
+            await listener.start_serving()
+            if self._closing:
+                raise ConfigurationError("Server closed during startup")
+        except BaseException as error:
+            if listener is not None:
+                listener.close()
+                if self._server is listener:
+                    self._server = None
+            if self._closing and not isinstance(error, asyncio.CancelledError):
+                raise ConfigurationError("Server closed during startup") from None
+            raise
         finally:
             self._starting = False
+            self._startup_done.set()
         return self
 
     def _abort_writer(self, writer):
@@ -243,6 +279,9 @@ class Server:
         task.add_done_callback(lambda completed: self._done(owned, completed))
 
     async def _serve(self, owned):
+        # Eager factories can enter before create_task returns to admission.
+        owned.task = asyncio.current_task()
+        self._tasks.add(owned.task)
         established = False
         try:
             if owned.released or self._closing:
@@ -287,11 +326,12 @@ class Server:
                 self._server.close()
             initiator = asyncio.current_task()
             deadline = asyncio.get_running_loop().time() + self.shutdown_timeout
-            if self._connections:
+            forced = len(self._connections)
+            if forced:
                 self._telemetry.record(Event.FORCED_SHUTDOWN)
             for owned in tuple(self._connections):
                 self._release(owned)
-            coroutine = self._shutdown(initiator, deadline)
+            coroutine = self._shutdown(initiator, deadline, forced)
             try:
                 self._close_task = asyncio.create_task(coroutine)
             except BaseException:
@@ -302,13 +342,21 @@ class Server:
                     if task is not initiator:
                         task.cancel()
                 raise
-            self._close_task.add_done_callback(
-                lambda task: task.exception() if not task.cancelled() else None
-            )
+            self._close_task.add_done_callback(self._shutdown_done)
         # Cancellation of a waiter never transfers ownership or cancels cleanup.
-        await asyncio.shield(self._close_task)
+        return await asyncio.shield(self._close_task)
 
-    async def _shutdown(self, initiator, deadline):
+    def _shutdown_done(self, task):
+        if task.cancelled():
+            for owned in tuple(self._connections):
+                self._release(owned)
+            for handler in tuple(self._tasks):
+                if not handler.done():
+                    handler.cancel()
+        else:
+            task.exception()
+
+    async def _shutdown(self, initiator, deadline, forced):
         loop = asyncio.get_running_loop()
         # Administrative shutdown is forced: graceful Session.close is an explicit
         # application operation, never inferred from cancellation of a handler.
@@ -327,10 +375,19 @@ class Server:
                 self._telemetry.record(Event.UNRESPONSIVE)
                 self._telemetry.record(Event.FORCED_SHUTDOWN)
         # No gather on stubborn tasks; registry stays bounded and tracks their eventual exit.
-        if self._server is not None:
-            try:
-                async with asyncio.timeout_at(deadline):
+        listener_closed = False
+        try:
+            async with asyncio.timeout_at(deadline):
+                await self._startup_done.wait()
+                if self._server is not None:
                     await self._server.wait_closed()
-            except TimeoutError:
-                self._telemetry.record(Event.FORCED_SHUTDOWN)
+            listener_closed = True
+        except TimeoutError:
+            self._telemetry.record(Event.FORCED_SHUTDOWN)
         self._telemetry.flush()
+        return ShutdownResult(
+            forced,
+            sum(not task.done() for task in self._tasks),
+            not self._startup_done.is_set(),
+            listener_closed,
+        )

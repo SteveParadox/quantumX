@@ -63,3 +63,13 @@ including merged PR #2. R-001..R-008 are resolved within the documented supporte
 scope. R-009 is partially resolved: actual hosted blocker identified as account
 billing lock, but owner action and successful hosted verification remain outstanding.
 The implementation remains experimental and not fully verified for merge.
+
+Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

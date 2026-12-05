@@ -133,5 +133,6 @@ shared close operations, bounded forced server shutdown, reciprocal TLS closure,
 rate-limited security telemetry and Linux/procfs credential loading. See the
 [R-001..R-009 findings/evidence](docs/POST_MERGE_FINDINGS.md). It builds on merged
 high-severity PR #2 and preserves its cryptographic policies. GitHub's account billing
-lock prevents hosted execution; this branch must remain draft until the full matrix
-runs successfully. The implementation remains experimental.
+lock prevents hosted execution. The owner requested merging after local review;
+this does not establish hosted verification. R-009 stays open until the full matrix
+runs successfully. The implementation remains experimental. See the [joint PR review](docs/PR_REVIEW.md).

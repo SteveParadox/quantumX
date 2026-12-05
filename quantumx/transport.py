@@ -478,10 +478,14 @@ class TLSStream:
                 coroutine.close()
                 self.abort()
                 raise
-            self._close_task.add_done_callback(
-                lambda task: task.exception() if not task.cancelled() else None
-            )
+            self._close_task.add_done_callback(self._close_done)
         await asyncio.shield(self._close_task)
+
+    def _close_done(self, task):
+        if task.cancelled():
+            self.abort()
+        else:
+            task.exception()
 
     async def _close(self, expected_trailer, deadline):
         try:

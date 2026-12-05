@@ -1,11 +1,11 @@
 """Bounded explicit revocation. Entries are never evicted to make capacity available."""
 
-import logging
 import re
 import threading
 from collections.abc import Callable
 
 from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
+from .telemetry import DEFAULT_TELEMETRY, Event
 
 
 class Revocations:
@@ -37,7 +37,7 @@ class Revocations:
             except Exception:
                 # Enforcement lives in the committed registry and each I/O guard,
                 # never in the success of optional notification callbacks.
-                logging.getLogger("quantumx").info("qx.revocation_notification_failed")
+                DEFAULT_TELEMETRY.record(Event.REVOCATION_NOTIFICATION_FAILED)
 
     def subscribe(self, pin: str, callback: Callable) -> Callable:
         with self._lock:

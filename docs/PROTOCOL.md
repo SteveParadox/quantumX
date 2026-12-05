@@ -180,3 +180,11 @@ remain alive and is counted until exit. Self-initiated server stop follows the s
 Termination reason values are fixed local classifications such as reciprocal_close_notify,
 abrupt_eof, peer_notify_before_application_close, shutdown_timeout, tls_shutdown_failed
 or aborted; no untrusted detail is interpolated into telemetry.
+
+The application lifecycle exposes CLOSING/peer=None from close initiation. This
+does not erase identity copies already delivered to application code. Termination
+uses its own bounded writer-lock path even when application admission is saturated.
+Server.close returns ShutdownResult, a historical deadline snapshot, not a promise
+that arbitrary Python workers have stopped. health pending_handlers remains live;
+active_connections/owned_transports count network resources. In-progress non-serving
+listener creation is reported as startup_pending and closed upon its eventual return.

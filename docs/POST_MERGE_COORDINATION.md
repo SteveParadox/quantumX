@@ -50,23 +50,23 @@ the actual billing-lock reason for hosted failure, requiring account-owner actio
 Re-run all checks after any further concurrent main changes; temporary integration is
 not external independent cryptographic approval or production certification.
 
-## Continuation and concurrent PR #3
+## Joint review of PR #3 and PR #4
 
-Latest main1bb4893aaf4029672a0ac95378168337ec0ec2d3 adds README architecture/benchmark
-documentation only. This branch was rebased onto it, preserving that work. Concurrent
-draft PR #3, security/post-pr2-corrective-hardening at059cfe3e799d27b95bc537afa25bdecf0ff87a2b,
-contains overlapping lifecycle candidates plus relevant managed-key custody guards.
-Its branch/PR was not modified or merged.
+The owner subsequently requested reviewing and merging both PRs. PR #3 was narrowed
+to independently testable managed-key custody/provider-publication guards (154 tests).
+Its competing lifecycle changes were withdrawn to prevent conflicting implementations.
+The useful startup, eager scheduling, queue, cancellation and shutdown-result tests
+were transferred and reconciled here; the current loader deliberately rejects source
+mutation rather than adopting PR #3's weaker positive mutation expectation.
 
-The focused purpose, canonical metadata, SPKI binding and lifecycle revalidation guards
-were reused here because they directly affect credential loading. PEMKeyStore retains
-configure(context) and adds the private expected-SPKI loading path; ML-DSA loads the
-validated encrypted snapshot. The stricter post-load filesystem mutation rejection is
-retained. Four pre-guard real-key control tests fail; the corrected suite passes194.
-This is not wholesale adoption or verification of PR #3's competing lifecycle code.
+PR #4 retains the stronger filesystem, reciprocal TLS and bounded telemetry controls,
+and now adds non-serving startup ownership, ShutdownResult snapshots, immediate
+CLOSING/peer=None visibility and an internal termination path independent of application
+admission capacity. Active network counts remain distinct from pending worker counts.
+Administrative shutdown stays forced for every session, including the initiating handler.
 
-PR #3 must be reconciled after choosing/merging this tested lifecycle implementation;
-avoid replaying duplicate network/engine/transport edits or overwriting the loader's
-expected-SPKI/snapshot path. Its ShutdownResult API is not introduced here. Other PR #3
-findings (asynchronous custody validation, broader durable revocation/replay/release
-concerns) remain outside this narrowly verified correction and require their own review.
+The combined result passes 213 tests on each of Python 3.12, 3.13 and 3.14 locally.
+Merge order is #3 then #4. Both preserve latest main's README architecture update.
+Neither original high-severity branch nor PR #1/#2 is changed. Unrelated source
+observations and the billing/strict-PQ interoperability/KeyUpdate limitations remain
+explicitly tracked. See PR_REVIEW.md for the final evidence and limitations.

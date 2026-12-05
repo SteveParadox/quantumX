@@ -83,13 +83,20 @@ Immutable original source references: [network](https://github.com/SteveParadox/
 
 Continuation base: latest main1bb4893aaf4029672a0ac95378168337ec0ec2d3 (README-only
 change above the merged high stage). Concurrent PR #3 is separately documented in the
-coordination report and remains untouched.
+coordination report. Its custody-only revision and this integrated lifecycle revision
+are reviewed together under the owner's subsequent merge instruction.
 
 Related credential finding confirmed and resolved: direct VaultTLSCredentials could
 bypass factory purpose checks, and a substituted matching key/certificate pair was not
 bound to authoritative vault SPKI. Canonical algorithm/SPKI metadata, authoritative
 transport-purpose checks, locked/revalidated lifecycle state, expected-SPKI loading and
 validated encrypted ML-DSA snapshots now cover this path. Four actual pre-guard control
-tests failed; new expiry/substitution/revocation cases and the full194-test suite pass.
+tests failed; new expiry/substitution/revocation cases and the full213-test suite pass.
 These focused guards reuse PR #3's work; unrelated PR #3 observations are not labeled
 resolved by this lifecycle PR.
+
+Final joint review retains R-001..R-008 as resolved within the documented supported
+scope and R-009 partially resolved/administratively blocked. Listener startup ownership,
+immediate public closing state, queue-independent termination, cancellation of owner
+tasks before execution and revocation notification logging were additionally tested
+and corrected. PR_REVIEW.md distinguishes confirmed failures from new API assertions.

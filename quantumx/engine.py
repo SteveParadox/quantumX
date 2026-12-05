@@ -66,35 +66,34 @@ class Session:
 
     @property
     def peer(self) -> PeerIdentity | None:
-        return self._transport.peer
+        return None if self._closing else self._transport.peer
 
     @property
     def state(self) -> State:
+        if self._closing and self._transport.state is State.ESTABLISHED:
+            return State.CLOSING
         return self._transport.state
 
     def _check(self, *, allow_closing=False):
         if (
             (self._closing and not allow_closing)
-            or self.state is not State.ESTABLISHED
-            or self.peer is None
+            or self._transport.state is not State.ESTABLISHED
+            or self._transport.peer is None
         ):
             raise StateError("Session is not authenticated and established")
 
+    async def _write_frame(self, kind: Kind, payload: bytes):
+        self._check(allow_closing=kind is Kind.CLOSE)
+        if self._send_sequence >= self._transport.limits.max_messages:
+            raise ResourceLimitError("Message budget exhausted")
+        frame = encode_frame(kind, self._send_sequence, payload, self._transport.limits.max_payload)
+        await self._transport.write(frame)
+        self._check(allow_closing=True)
+        self._send_sequence += 1
+
     async def _send(self, kind: Kind, payload: bytes):
         async with self._operation(self._send_lock, self._transport.limits.write_timeout):
-            try:
-                self._check(allow_closing=kind is Kind.CLOSE)
-                if self._send_sequence >= self._transport.limits.max_messages:
-                    raise ResourceLimitError("Message budget exhausted")
-                frame = encode_frame(
-                    kind, self._send_sequence, payload, self._transport.limits.max_payload
-                )
-                await self._transport.write(frame)
-                self._check(allow_closing=True)
-                self._send_sequence += 1
-            except BaseException as error:
-                self._operation_failed(error)
-                raise
+            await self._write_frame(kind, payload)
 
     async def send(self, payload: bytes):
         self._check()  # Reject after close initiation, before writer-lock wait.
@@ -192,9 +191,7 @@ class Session:
                 coroutine.close()
                 self.abort()
                 raise
-            self._close_task.add_done_callback(
-                lambda task: task.exception() if not task.cancelled() else None
-            )
+            self._close_task.add_done_callback(self._close_done)
         # Propagate cancellation without letting enclosing receive/dispatch wrappers
         # mistake a cancelled close joiner for cancelled data I/O and abort cleanup.
         try:
@@ -205,13 +202,24 @@ class Session:
             error._qx_close_waiter = True
             raise
 
+    def _close_done(self, task):
+        if task.cancelled():
+            self.abort()
+        else:
+            task.exception()
+
     async def _close(self, send_marker, deadline):
         if self.state in (State.FAILED, State.CLOSED):
             return
         try:
             async with asyncio.timeout_at(deadline):
                 if send_marker:
-                    await self._send(Kind.CLOSE, b"")
+                    # One internal owner, bounded by the close deadline. It must
+                    # not compete for ordinary application admission slots.
+                    async with self._send_lock:
+                        if self._transport.state in (State.FAILED, State.CLOSED):
+                            return
+                        await self._write_frame(Kind.CLOSE, b"")
                 trailer = (
                     encode_frame(
                         Kind.CLOSE, self._recv_sequence, b"", self._transport.limits.max_payload

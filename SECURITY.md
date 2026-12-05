@@ -63,3 +63,13 @@ owned sessions and is forced cleanup. Asyncio cancellation cannot kill arbitrary
 Hosted CI currently cannot start because GitHub visibly reports an account billing
 lock. The owner must resolve that lock and rerun the full matrix. No hosted success,
 financial-account modification or removal of mandatory checks is claimed.
+
+Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

@@ -20,6 +20,7 @@ class Event(StrEnum):
     TERMINATED = "terminated"
     FORCED_SHUTDOWN = "forced_shutdown"
     UNRESPONSIVE = "unresponsive"
+    REVOCATION_NOTIFICATION_FAILED = "revocation_notification_failed"
     LOGGING_FAILED = "logging_failed"
 
 

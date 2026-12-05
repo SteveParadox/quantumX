@@ -4,7 +4,7 @@ from .engine import Session
 from .identity import PeerIdentity, PEMKeyStore, PinnedPeer, spki_pin
 from .keystore import EncryptedKeyVault, KeyCustody, KeyHandle, KeyPurpose, KeyState, ManagedKey
 from .messages import ApplicationChannel, MessagePolicy
-from .network import RetryPolicy, Server, connect, connect_with_retry
+from .network import RetryPolicy, Server, ShutdownResult, connect, connect_with_retry
 from .policy import AuthenticationMode, CryptoPolicy, NegotiatedSecurity
 from .provider import Role, TLSProvider
 from .replay import ReplayStore
@@ -37,6 +37,7 @@ __all__ = [
     "PinnedPeer",
     "Role",
     "Server",
+    "ShutdownResult",
     "Session",
     "State",
     "TLSProvider",

@@ -11,7 +11,7 @@ an authenticated independently behaving test peer; no local policy bypass is cla
 A later combined-path double-release/accounting regression also failed before its fix.
 
 The final combined suite, including critical/high-stage and post-merge cases, passes
-**194 tests with zero failures/errors/skips**. Exact case count, timings, source hashes, before-fix outcomes and churn
+**213 tests with zero failures/errors/skips on each of Python 3.12.16, 3.13.5 and 3.14.10**. Exact case count, timings, source hashes, before-fix outcomes and churn
 metrics are in [post-merge-verification-results.json](post-merge-verification-results.json).
 The historical90/146-test reports are retained separately; they do not describe this
 new source tree.
@@ -63,10 +63,12 @@ made by this implementation. The three pinned checkout/setup-python/setup-go com
 resolve through official GitHub APIs; local workflow lint/toolchain tests pass. No
 other organization/repository restrictions or billing root details are inferred.
 
-Python3.13/3.14 and actual hosted execution remain unverified until that lock is removed.
+The full suite also passed locally on Python3.13.5 and3.14.10 during joint review.
+Actual hosted execution remains unverified until that lock is removed.
 CI retains mandatory crypto/interoperability/security checks, adds lifecycle churn and
 always retains available machine-readable reports/artifacts. It has no continue-on-error
-for security checks. Local success cannot substitute for hosted success; retain draft status.
+for security checks. Local success cannot substitute for hosted success. The owner requested merging after
+local review; the hosted verification blocker and experimental classification remain.
 
 ## Reproduce
 
@@ -101,3 +103,21 @@ matching-pair/metadata tests; the corrected combined suite passes194. New real-k
 cover expiration/revocation during loading and before provider publication. Concurrent
 source mutation is rejected by this stricter filesystem adapter, rather than activating
 a context whose input changed.
+
+## Final joint PR review
+
+The initial 194-test evidence above predates the joint review. The current source
+passes 213 tests per runtime (639 executions total), with added non-serving startup,
+ShutdownResult, queue-independent close, immediate lifecycle visibility and cancelled
+owner cleanup coverage. Four focused tests fail against original PR #4 head2102a5c;
+the throwing-logger revocation regression also failed before correction. API-only
+ShutdownResult differences are integration assertions, not claimed exploits.
+
+Final repeat: 1,000,000 parser executions, cov61/features76, 53MiB, no crash;
+30.008-second churn completed13,608 connections, peak19 sampled tasks/42,296KiB RSS,
+FDs7 before/after and zero owned connections/tasks afterward. Locked complete
+runtime/dev/fuzz advisory enumeration found no known vulnerabilities using pip-audit
+--disable-pip --no-deps on the fully enumerated uv export. This avoids redundant
+resolver work and does not omit locked dependencies. Ruff/Bandit/Go/actionlint and
+redacted Gitleaks pass; wheel/sdist isolation and runtime SBOM are verified again.
+See PR_REVIEW.md and the updated machine-readable source/case report.

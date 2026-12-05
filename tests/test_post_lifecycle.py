@@ -348,7 +348,7 @@ def test_r002_cancelled_remote_close_waiter_preserves_shared_cleanup(endpoints):
             waiting.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await waiting
-            assert client.state is State.ESTABLISHED
+            assert client.state is State.CLOSING and client.peer is None
             assert not client._close_task.cancelled()
             release_close.set()
             await asyncio.gather(client.close(), peer._transport.close())

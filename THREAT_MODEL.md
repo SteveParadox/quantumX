@@ -94,3 +94,13 @@ for native parsers with post-load mutation checks. Parent directories, filesyste
 clock and administrator-controlled trust inputs remain trusted; a privileged attacker
 or hostile filesystem can defeat these assumptions. Windows ACL/reparse guarantees
 are not implemented, so that backend fails explicitly rather than weakening validation.
+
+Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.
