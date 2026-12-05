@@ -411,8 +411,7 @@ class Server:
             # No indefinite wait for cancellation-resistant application code.
             # Keep unfinished tasks in the registry until their done callbacks.
             for record in tuple(self._connections):
-                if record.stream is None or record.stream.state not in (State.FAILED, State.CLOSED):
-                    self._abort_connection(record)
+                self._abort_connection(record)
         return ShutdownResult(
             forced,
             len(self._connections),
