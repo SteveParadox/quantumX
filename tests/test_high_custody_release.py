@@ -133,3 +133,158 @@ def test_release_signature_integrity_identity_and_purpose(tmp_path):
     vault.activate(wrong.key_id)
     with pytest.raises(AuthenticationError):
         sign_manifest(wrong, manifest)
+
+
+@pytest.mark.parametrize("purpose", [KeyPurpose.APPLICATION, KeyPurpose.RELEASE])
+def test_direct_vault_tls_credentials_reject_signing_keys(pq_pki, tmp_path, purpose):
+    from OpenSSL import SSL
+
+    from quantumx.keystore import VaultTLSCredentials
+
+    client = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    vault = EncryptedKeyVault(tmp_path / "vault", lambda _: PASSWORD)
+    public = client.cert.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    handle = vault.import_encrypted(
+        client.keys.private_key.read_bytes(), "ML-DSA-65", purpose, public
+    )
+    vault.activate(handle.key_id)
+    assert vault.check_active(handle.key_id).purpose == purpose
+
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        handle.tls_credentials(client.keys.certificate_chain)
+
+    # A matching, active certificate and key must not bypass purpose authorization
+    # when the public credential dataclass is constructed directly.
+    credentials = VaultTLSCredentials(handle, client.keys.certificate_chain)
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        credentials.configure(SSL.Context(SSL.TLS_CLIENT_METHOD))
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        credentials.check_active()
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        credentials.subscribe(lambda: None)
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        _ = credentials.expires_at
+
+
+def _managed_transport(pq_pki, tmp_path, *, clock=time.time, resolver=None, lifetime=86400):
+    client = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    vault = EncryptedKeyVault(
+        tmp_path / "vault", resolver if resolver is not None else lambda _: PASSWORD, clock=clock
+    )
+    public = client.cert.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    handle = vault.import_encrypted(
+        client.keys.private_key.read_bytes(),
+        "ML-DSA-65",
+        KeyPurpose.TRANSPORT,
+        public,
+        lifetime=lifetime,
+    )
+    vault.activate(handle.key_id)
+    return vault, handle, client
+
+
+def test_managed_tls_rejects_substituted_matching_certificate_and_key(pq_pki, tmp_path):
+    from OpenSSL import SSL
+
+    _, handle, _ = _managed_transport(pq_pki, tmp_path)
+    substitute = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    private_path = tmp_path / "vault" / (handle.key_id + ".pem")
+    private_path.write_bytes(substitute.keys.private_key.read_bytes())
+
+    # Both substituted files match each other, but not the vault's authorized SPKI.
+    credentials = handle.tls_credentials(substitute.keys.certificate_chain)
+    with pytest.raises(ConfigurationError, match="Private key does not match vault metadata"):
+        credentials.configure(SSL.Context(SSL.TLS_CLIENT_METHOD))
+
+
+def test_managed_tls_rejects_inconsistent_algorithm_metadata(pq_pki, tmp_path):
+    vault, handle, _ = _managed_transport(pq_pki, tmp_path)
+    path = tmp_path / "vault" / "metadata.json"
+    document = json.loads(path.read_text())
+    document["keys"][handle.key_id]["algorithm"] = "Ed25519"
+    path.write_text(json.dumps(document))
+
+    with pytest.raises(ConfigurationError, match="Inconsistent key metadata"):
+        vault.check_active(handle.key_id)
+
+
+def test_managed_tls_expiration_during_configuration(pq_pki, tmp_path):
+    from OpenSSL import SSL
+
+    now = [100]
+    expire = [False]
+
+    def resolver(_):
+        if expire[0]:
+            now[0] = 102
+        return PASSWORD
+
+    _, handle, client = _managed_transport(
+        pq_pki, tmp_path, clock=lambda: now[0], resolver=resolver, lifetime=2
+    )
+    credentials = handle.tls_credentials(client.keys.certificate_chain)
+    expire[0] = True
+
+    with pytest.raises(AuthenticationError, match="inactive, expired or invalidated"):
+        credentials.configure(SSL.Context(SSL.TLS_CLIENT_METHOD))
+
+
+def test_managed_tls_rechecks_after_configuration_before_provider_publication(
+    pq_pki, tmp_path, monkeypatch
+):
+    from quantumx import CryptoPolicy
+    from quantumx.keystore import VaultTLSCredentials
+
+    vault, handle, client = _managed_transport(pq_pki, tmp_path)
+    server = pq_pki.issue("server.test", key=mldsa.MLDSA65PrivateKey.generate())
+    configure = VaultTLSCredentials.configure
+
+    def configure_then_revoke(self, context):
+        configure(self, context)
+        vault.revoke(handle.key_id)
+
+    monkeypatch.setattr(VaultTLSCredentials, "configure", configure_then_revoke)
+    managed = Material(client.cert, handle.tls_credentials(client.keys.certificate_chain))
+    with pytest.raises(AuthenticationError, match="inactive, expired or invalidated"):
+        pq_pki.provider(Role.CLIENT, managed, server, policy=CryptoPolicy())
+
+
+def test_managed_tls_loads_validated_snapshot_if_source_changes(pq_pki, tmp_path, monkeypatch):
+    from OpenSSL import SSL
+
+    _, handle, client = _managed_transport(pq_pki, tmp_path)
+    substitute = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    private_path = tmp_path / "vault" / (handle.key_id + ".pem")
+    original_load = SSL.Context.use_certificate_chain_file
+
+    def replace_after_validation(context, filename):
+        original_load(context, filename)
+        private_path.write_bytes(substitute.keys.private_key.read_bytes())
+
+    monkeypatch.setattr(SSL.Context, "use_certificate_chain_file", replace_after_validation)
+    context = SSL.Context(SSL.TLS_CLIENT_METHOD)
+    handle.tls_credentials(client.keys.certificate_chain).configure(context)
+    context.check_privatekey()
+    assert SSL.Connection(context, None).get_certificate(as_cryptography=True) == client.cert
+
+
+def test_managed_tls_rejects_expiry_during_provider_key_loading(pq_pki, tmp_path, monkeypatch):
+    from OpenSSL import SSL
+
+    now = [100]
+    _, handle, client = _managed_transport(pq_pki, tmp_path, clock=lambda: now[0], lifetime=2)
+    original_load = SSL.Context.use_certificate_chain_file
+
+    def expire_after_validation(context, filename):
+        original_load(context, filename)
+        now[0] = 102
+
+    monkeypatch.setattr(SSL.Context, "use_certificate_chain_file", expire_after_validation)
+    with pytest.raises(AuthenticationError, match="inactive, expired or invalidated"):
+        handle.tls_credentials(client.keys.certificate_chain).configure(
+            SSL.Context(SSL.TLS_CLIENT_METHOD)
+        )

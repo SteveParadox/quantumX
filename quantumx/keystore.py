@@ -223,7 +223,21 @@ class EncryptedKeyVault:
                     or len(record.public_spki) > 8192
                 ):
                     raise ConfigurationError("Invalid key metadata")
-                serialization.load_der_public_key(bytes.fromhex(record.public_spki))
+                public = serialization.load_der_public_key(bytes.fromhex(record.public_spki))
+                expected = (
+                    mldsa.MLDSA65PublicKey
+                    if record.algorithm == "ML-DSA-65"
+                    else ed25519.Ed25519PublicKey
+                )
+                if (
+                    not isinstance(public, expected)
+                    or public.public_bytes(
+                        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                    ).hex()
+                    != record.public_spki
+                    or (record.algorithm == "Ed25519" and record.purpose != KeyPurpose.TRANSPORT)
+                ):
+                    raise ConfigurationError("Inconsistent key metadata")
                 records[key_id] = record
             return records
         except (ValueError, TypeError, OSError, RecursionError):
@@ -522,21 +536,38 @@ class VaultTLSCredentials:
     handle: KeyHandle
     certificate_chain: Path
 
+    def _active_record(self) -> KeyMetadata:
+        record = self.handle._vault.check_active(self.handle.key_id)
+        if record.purpose != KeyPurpose.TRANSPORT:
+            raise AuthenticationError("Signing keys cannot be used as TLS identity keys")
+        return record
+
     def check_active(self):
-        self.handle._vault.check_active(self.handle.key_id)
+        self._active_record()
 
     @property
     def expires_at(self):
-        return self.handle.metadata.expires_at
+        return self._active_record().expires_at
 
     def subscribe(self, callback):
-        return self.handle._vault.subscribe(self.handle.key_id, callback)
+        vault = self.handle._vault
+        with vault._locked():
+            self._active_record()
+            return vault.subscribe(self.handle.key_id, callback)
 
     def configure(self, context):
-        self.check_active()
         vault = self.handle._vault
-        PEMKeyStore(
-            self.certificate_chain,
-            vault._path(self.handle.key_id),
-            vault._password(self.handle.key_id),
-        ).configure(context)
+        # Serialize supported lifecycle mutations with credential loading. The
+        # private-key bytes actually loaded must match authoritative metadata.
+        with vault._locked():
+            record = self._active_record()
+            password = vault._password(record.key_id)
+            if self._active_record() != record:
+                raise AuthenticationError("TLS credential state changed during configuration")
+            PEMKeyStore(
+                self.certificate_chain,
+                vault._path(record.key_id),
+                password,
+            )._configure(context, expected_spki=bytes.fromhex(record.public_spki))
+            if self._active_record() != record:
+                raise AuthenticationError("TLS credential state changed during configuration")
