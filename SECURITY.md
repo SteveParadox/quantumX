@@ -1,44 +1,55 @@
 # Security policy
 
-quantumX v3 is **experimental**. The security foundation delegates cryptographic
-operations to OpenSSL through maintained pyOpenSSL/cryptography. No formal proof,
-FIPS 140 validation, FIPS certification or production security certification is claimed.
-Using FIPS 203 ML-KEM does not establish any of those certifications.
+quantumX remains **experimental**. Only the installed quantumx package and explicitly
+configured v3 example are supported. Historical research text is not a provider.
+No formal verification, FIPS module validation or production security certification
+is claimed. Use of FIPS 203/204 algorithms is distinct from certification.
 
-Only the quantumx package and explicitly configured v3 example are supported execution
-paths. research/archive contains vulnerable, non-executable historical text, not an
-alternative provider. Never rename/import it into a deployed application.
+Policy version 1, revision 2026-12-05 requires TLS 1.3, X25519MLKEM768,
+TLS_AES_256_GCM_SHA384, ALPN quantumx/3, mutual verified certificates, exact configured
+DNS SANs and independent SPKI pins. Default authentication is pq-mldsa65, including
+an ML-DSA-65 verified chain. The explicit classical-compatibility profile permits
+Ed25519, ECDSA >=256 bits or RSA >=3072 bits, subject to backend restrictions.
+No silent policy weakening, plaintext mode, optional authentication or TOFU exists.
 
-Mandatory policy is TLS 1.3, X25519MLKEM768, TLS_AES_256_GCM_SHA384, ALPN quantumx/3,
-mutual verified certificate chains, exact configured DNS SANs and preconfigured SPKI
-pins. No trust on first use, message-supplied trust, bypass-verification callback,
-plaintext records or silent classical-only fallback is provided.
+ML-DSA is FIPS 204. Its TLS integration in the tested providers follows the current
+[IETF ML-DSA TLS draft](https://datatracker.ietf.org/doc/draft-ietf-tls-mldsa/), not a
+claim of a finalized TLS authentication standard. ML-DSA signatures interoperate with
+Go; strict PQ mutual TLS currently does not because Go omits ML-DSA certificate
+signature advertisement. Reviewed composite authentication and SLH-DSA are unsupported.
 
-The current authentication policy permits Ed25519, ECDSA keys of at least 256 bits,
-and RSA keys of at least 3072 bits, subject to OpenSSL TLS algorithm/security policy.
-ML-DSA and hybrid certificate authentication are unsupported and must fail policy
-checks rather than being advertised as implemented.
+Protect application/provider code, OS, roots, pins, clock, credential directories,
+secret manager, vault metadata, replay database and backups as administrative trust
+inputs. Prefer a high-entropy secret-manager passphrase, owned 0700 directories and
+0600 files. Encrypted PKCS#8 uses the maintained library's password-based encryption;
+length is not entropy. Python/OpenSSL memory cannot guarantee secret zeroization.
+A compromised process, root account or malicious trusted extension can access secrets.
 
-Keep trust files, certificate chains, private keys and application code under trusted
-administrative control. Use encrypted PKCS#8, a secret-manager-provided high-entropy
-passphrase, restrictive directory ACLs and 0600 key files. The process must be able to
-read its keys, so a compromised process is outside this protection boundary.
-Do not enable provider key logging, add payloads or exceptions to telemetry, or log
-private keys, shared secrets or traffic secrets. No key-log callback is configured
-by quantumX. SSLKEYLOGFILE is not consumed by this adapter.
+Peer Revocations invalidate subscribed live sessions and block subsequent I/O.
+Managed own-key rotation/revocation invalidates subscribed sessions; other vault
+instances/processes observe persistent invalidation on the next I/O guard. Cert/key
+expiry has an independent timer. New credentials/certificates require a new provider
+and reconnection. Revocation is never evicted to make room; full registries fail closed.
+Static pin denylists and optional fresh CRL_CHECK_ALL remain supported. There is no
+automatic OCSP/CRL retrieval; trust-store/CRL updates require controlled replacement.
 
-For revocation, provision revoked_pins or a validated, fresh CRL bundle. With CRL
-checking enabled, missing or expired applicable CRLs fail chain validation.
-Without a bundle, no CRL/OCSP status is claimed. Revoking active sessions requires
-closing them; reconnect with updated immutable policy.
+ApplicationChannel durably reserves scoped IDs before dispatch. Retention covers
+accepted message expiry plus configured skew; expired wire messages cannot re-enter.
+This is not indefinite business-ID deduplication, exactly-once execution or rollback
+of committed handler effects. Database loss/rollback invalidates restart guarantees.
+Maintain one authoritative shared local replay store for the intended service scope.
 
-Report vulnerabilities through the repository's private security advisory facility
-when available, or contact the repository owner privately through an established
-channel. Include affected commit, impact and a minimal reproduction without real
-credentials or secret material. Do not put exploitable details into public issues
-before coordinating disclosure.
+Never enable key logging or log payloads, private keys, shared/traffic secrets,
+passphrases or arbitrary exception strings. Telemetry uses fixed event/error classes
+and public negotiated policy values. SSLKEYLOGFILE is not consumed by this adapter.
+Fatal integrity/authentication/policy/parsing failures terminate; retries are limited
+to pre-TLS TCP failures with identical policy on a fresh connection.
 
-See [threat model](THREAT_MODEL.md) for assumptions and [audit register](SECURITY_AUDIT.md)
-for resolved findings and remaining risks. External independent cryptographic review,
-broader interoperability, dependency monitoring and operational hardening are required
-before considering production deployment.
+Report vulnerabilities using the repository's private security advisory facility
+when available, or contact the owner through an established private channel. Include
+commit, impact and a minimal reproduction without real credentials. Coordinate
+public disclosure and remediation; no response-time SLA or bug bounty is promised.
+
+[The register](SECURITY_AUDIT.md) distinguishes resolved defects, unsupported features
+and assurance blockers. PR #1 is merged; this phase is proposed separately above that verified baseline.
+External independent review and broader platform/network validation remain release gates.

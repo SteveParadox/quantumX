@@ -1,0 +1,841 @@
+{
+  "base_commit": "c6bcc83d64a35fcc018632c22ca6197087a26414",
+  "checks": {
+    "actionlint": "passed v1.7.12",
+    "bandit": "passed; fixed-command release-tool B404/B603 exceptions reviewed",
+    "build_reproduction": "two identical wheels and normalized sdists; same Linux platform/toolchain",
+    "gitleaks": "no leaks; redacted directory scan v8.30.1",
+    "go_vet": "passed for both harnesses",
+    "gofmt": "passed",
+    "hosted_ci": {
+      "executed_steps": 0,
+      "high_conclusion": "failure before step execution",
+      "high_pr": 47495629714,
+      "high_push": 47495563672,
+      "jobs": 3,
+      "logs": "404 BlobNotFound",
+      "main_conclusion": "startup_failure",
+      "main_push": 47490676800,
+      "reason": "not exposed through connected API",
+      "runner_id": 0
+    },
+    "independent_full_pq_tls": "incompatible with Go1.27.4 certificate algorithm advertisement; negative tests pass",
+    "independent_hybrid_tls_classical_auth_and_binding": "both roles passed",
+    "independent_mldsa_signatures": "both directions passed",
+    "pip_audit": "no known vulnerabilities; runtime/dev/fuzz",
+    "release_packaging": "clean checkout SBOM/source manifest generated; second invocation byte-identical; no production signing/publication",
+    "ruff_format": "passed",
+    "ruff_lint": "passed",
+    "runtime_sbom": "CycloneDX generated"
+  },
+  "code_sha256": [
+    {
+      "path": ".github/workflows/security.yml",
+      "sha256": "f5a67954b6c8d9a5ed55d6c8b28d3f72a0af4f82170188fcd77650060a1b0cbf"
+    },
+    {
+      "path": "MANIFEST.in",
+      "sha256": "862406360786ebe068652f4f0d7c73e32959cde5b3b5a5ed9c7f402d9adb481a"
+    },
+    {
+      "path": "demo.py",
+      "sha256": "b84e6dba4af0cc97136158c1135c4f83b4be63c0b3344dd2946cc862473b5f7b"
+    },
+    {
+      "path": "fuzz/parsers.py",
+      "sha256": "bdcc25e7d96d58ca3508d69f47d9c52ad72b3b462b87ab74f0e2da28afcdc610"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "006c127f5b275182a6ebf51be13d32d418c5ed2a366181c27772c05cb388cb48"
+    },
+    {
+      "path": "quantumx/__init__.py",
+      "sha256": "f3714abd2cf38b3232a89c40fc577ff6f6afa6a71ddd701622ca4fb637f7399c"
+    },
+    {
+      "path": "quantumx/admission.py",
+      "sha256": "07be95df0747bd66c8d6fad59d1ef7fa77db0a48da52b6a90128a6f8b32aef59"
+    },
+    {
+      "path": "quantumx/engine.py",
+      "sha256": "3551ea71d2df2a22011e3af6ee0c069ed348f44f891f2fa174f5c7ab18eb2568"
+    },
+    {
+      "path": "quantumx/errors.py",
+      "sha256": "4a635b7a9eb1fb72b3288d7489740be638a0919e0284d4a875cc4a3bbe1b87a5"
+    },
+    {
+      "path": "quantumx/framing.py",
+      "sha256": "3d64aa020879105fdcd8e681f1976313284d9b5ef2b0a0c0917e06e19fd5d798"
+    },
+    {
+      "path": "quantumx/identity.py",
+      "sha256": "0e2cbbb91df4a35d5a5a7c3bc4eae41a77866d3a894a15f4248e2b42595b14ff"
+    },
+    {
+      "path": "quantumx/keystore.py",
+      "sha256": "e858b87c67eb582bd6334aca6e98b37ac0a65f4f7fc53f64acbf8435f0bc1df9"
+    },
+    {
+      "path": "quantumx/messages.py",
+      "sha256": "4999ebcb121b5721a8e6f09a959b60c277d7edba4bce92c371460d849fb76b87"
+    },
+    {
+      "path": "quantumx/network.py",
+      "sha256": "3e292b4426d2f4f11586e5e95da323eb2d0e087b9d34681cf22afb26d977de2a"
+    },
+    {
+      "path": "quantumx/policy.py",
+      "sha256": "44eb8ce60b9135c1d712ecfb70453541d2b80c90df343aa9ce2720f5a406aaa4"
+    },
+    {
+      "path": "quantumx/provider.py",
+      "sha256": "48361c84ec56ffcc6652f5e0734fbc6d7052848ea7763541cd3b93e72f63a8c9"
+    },
+    {
+      "path": "quantumx/release.py",
+      "sha256": "fa080e5dc6166f885f08875abeda83c8e97e850505a59b105b185013dee7c07a"
+    },
+    {
+      "path": "quantumx/replay.py",
+      "sha256": "6d115b603affb97194d7353a5be59f0fa59250cea7e4c8a237727f44c3ff9325"
+    },
+    {
+      "path": "quantumx/revocation.py",
+      "sha256": "c6ba577a45890b850dc5244fe21687d2bbb63d08803839d4c63790546dc5d173"
+    },
+    {
+      "path": "quantumx/signatures.py",
+      "sha256": "a96a709bf20a26146684be611930878815d4db8764e61893e7a940204e05a677"
+    },
+    {
+      "path": "quantumx/transport.py",
+      "sha256": "75f5d67654db750d678b37980c800edc4b1477047f11962e2eadb30a69d324f5"
+    },
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256": "f6ca10e293caf5e7a8fc8524a9fb8ceafd7744d32a0a514d3c8e3e6709d53065"
+    },
+    {
+      "path": "tests/interop_peer.go",
+      "sha256": "1bb748688fb4a3fa96cc14c39db2c88399f976a833b2e50bfbdfa5e4eeaa199a"
+    },
+    {
+      "path": "tests/signature_peer.go",
+      "sha256": "d0c9d9bf21cd267e6f8c54dd8650b4744f6d0bf71e1a52b2a5a661020982fe13"
+    },
+    {
+      "path": "tests/soak.py",
+      "sha256": "9a7a4faed64b50087bd02c338bf9a74c3b4f7ffeb4b2d7cd36887a527793e462"
+    },
+    {
+      "path": "tests/test_conformance.py",
+      "sha256": "d81894db315296790504f03d976f15c4c2facf891d732472cc8adb15ef5836a9"
+    },
+    {
+      "path": "tests/test_crypto.py",
+      "sha256": "547c44492e4d2182441b27d8081b32e00822f53b9c86979975652a96df7f86a8"
+    },
+    {
+      "path": "tests/test_engine.py",
+      "sha256": "34889153c7d98f1d9a2d14e83778a8668969ab00a8c507c2e94def82c0af7baa"
+    },
+    {
+      "path": "tests/test_high_build.py",
+      "sha256": "004872f1879f93ee877254c67e1f2544f29d20ff3915146d447c135122793adc"
+    },
+    {
+      "path": "tests/test_high_conformance.py",
+      "sha256": "cc36b655f1b60dbe60e2962c555bbf4024d0fbd1a91705923e79c32c26e692d0"
+    },
+    {
+      "path": "tests/test_high_crypto.py",
+      "sha256": "f8feb5da0d2161c93bab980fcef55d11ea471a75d08b0a7b4143553cb6f7a221"
+    },
+    {
+      "path": "tests/test_high_custody_release.py",
+      "sha256": "e56ed6342963c27a0860aa53b13ee6fc367a7636e0183c901fbafd8599040cb8"
+    },
+    {
+      "path": "tests/test_high_examples.py",
+      "sha256": "340d2bd53d5f24ab63b3a6c814b284d83a3173fc61a4fd4415fb0948a43a1134"
+    },
+    {
+      "path": "tests/test_high_operations.py",
+      "sha256": "f649de7f6ad3e57012187db9827b28a391b850d9b9de7f299c2ba915b447b26c"
+    },
+    {
+      "path": "tests/test_high_replay.py",
+      "sha256": "0b986e344cb388beef31fed0a6362f1c99b88dbcf1d9026933101624c72c2c56"
+    },
+    {
+      "path": "tests/test_identity.py",
+      "sha256": "aec990c779b01c9440c8aa8ee94769a9b03775f1981d6fe2ea0463f7cdbc8178"
+    },
+    {
+      "path": "tests/test_interop.py",
+      "sha256": "03480d740abe3c3c8518c4d98d29847c80fa2f87c02982a4c2c54e9a61cda922"
+    },
+    {
+      "path": "tests/test_parser.py",
+      "sha256": "c4bef9b4477a37129a0f29f77526d5e3762d1f69ecf9d0f78c56e3cfc2c5c8ce"
+    },
+    {
+      "path": "tools/normalize_sdist.py",
+      "sha256": "a460057adf1c60869355acbb25e5761c7286c8c8765660aa3a30ac8e24c75be5"
+    },
+    {
+      "path": "tools/package_release.py",
+      "sha256": "7d2f14b662b4fc6047b0a76da2f736f02a796602eb779f2f3fceed60b9e44e91"
+    },
+    {
+      "path": "uv.lock",
+      "sha256": "95a0cbb0fee11665803acdf661fcda361ff92f542cbf362d54e5bce7fd7cce1c"
+    }
+  ],
+  "date": "2026-12-05",
+  "experimental": true,
+  "fuzz": {
+    "coverage": 61,
+    "crashes": 0,
+    "engine": "Atheris3.1.0/libFuzzer",
+    "features": 76,
+    "max_len": 66200,
+    "native_provider_instrumented": false,
+    "peak_rss_mib": 53,
+    "rss_limit_mib": 512,
+    "runs": 1000000,
+    "seed": 1,
+    "warnings": "native sanitizer hooks unavailable"
+  },
+  "resilience": {
+    "concurrent_connections": 4,
+    "duration_seconds": 60.004,
+    "errors": 0,
+    "payload_bytes": 1024,
+    "peak_process_rss_kib": 42048,
+    "round_trips": 148197,
+    "scope": "isolated Linux loopback; no production capacity claim",
+    "slow_connection_flood": {
+      "attempted": 100,
+      "cleanup_active": 0,
+      "observed": {
+        "accepted": 4,
+        "active": 0,
+        "handshaking": 0,
+        "peak_sampled_active": 2,
+        "peak_sampled_handshaking": 2,
+        "rejected": 14,
+        "source_records": 1
+      }
+    }
+  },
+  "runtime": {
+    "cryptography": "51.0.1",
+    "go": "1.27.4",
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+    "platform": "Linux x86_64",
+    "pyopenssl": "26.5.1",
+    "python": "3.12.16",
+    "sqlite": "3.53.1",
+    "uv": "0.13.9"
+  },
+  "tests": {
+    "cases": [
+      {
+        "name": "tests.test_conformance.test_nist_acvp_fips203_mlkem768_keygen_known_answer",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_real_encapsulation_and_implicit_rejection",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[0]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[31]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[32]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[63]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[65]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[1087]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_ciphertext_and_seed_lengths[1089]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_conformance.test_mlkem768_invalid_public_key_format",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_crypto.test_qx001_qx002_real_hybrid_key_confirmation_and_session_isolation",
+        "seconds": 0.01
+      },
+      {
+        "name": "tests.test_crypto.test_qx003_confidentiality_tamper_and_directional_key_separation",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_crypto.test_qx003_truncated_record_releases_no_partial_plaintext",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_crypto.test_qx001_transcript_tampering_is_fatal",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_crypto.test_qx001_missing_key_confirmation_cannot_establish",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_crypto.test_qx002_malformed_hybrid_key_share_is_rejected_by_provider[invalid_mlkem_encoding]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_crypto.test_qx002_malformed_hybrid_key_share_is_rejected_by_provider[zero_x25519]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_crypto.test_qx002_malformed_hybrid_key_share_is_rejected_by_provider[wrong_share_length]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_crypto.test_qx001_cross_session_record_confusion_is_rejected",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_crypto.test_aes256_gcm_nist_known_answer",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_crypto.test_legacy_paths_are_not_importable_or_packaged",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_crypto.test_original_defects_reproduced_from_inert_archive",
+        "seconds": 0.013
+      },
+      {
+        "name": "tests.test_engine.test_qx011_qx012_full_duplex_lifecycle_dispatch_and_concurrent_connections",
+        "seconds": 0.02
+      },
+      {
+        "name": "tests.test_engine.test_fragmented_and_coalesced_application_frames",
+        "seconds": 0.006
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[duplicate]",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[future]",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[oversized]",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[flags]",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[type]",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_qx012_malformed_replay_and_oversized_records_terminate[version]",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_engine.test_server_handshake_timeout_and_admission_limit_cleanup",
+        "seconds": 0.104
+      },
+      {
+        "name": "tests.test_engine.test_client_handshake_interruption_and_deadline",
+        "seconds": 0.105
+      },
+      {
+        "name": "tests.test_engine.test_invalid_state_and_no_application_access_before_authentication",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_engine.test_partial_frame_deadline_and_handler_cancellation_cleanup",
+        "seconds": 0.106
+      },
+      {
+        "name": "tests.test_engine.test_receive_cancellation_fails_session_and_clears_identity",
+        "seconds": 0.007
+      },
+      {
+        "name": "tests.test_engine.test_message_budget_is_enforced",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[max_payload-65537]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[max_connections-0]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[handshake_timeout-nan]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[frame_timeout-0]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[max_session_bytes-2147483648]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_invalid_resource_configuration_rejected[max_messages-True]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_engine.test_qx004_server_pin_rejection_prevents_client_session_and_handler",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_client_unknown_identity_never_reaches_application_handler",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_engine.test_server_concurrent_start_rejected_and_close_during_start_cleans_listener",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_engine.test_close_from_server_handler_does_not_cancel_itself",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_concurrent_dispatch_replay_commit_is_atomic",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_handler_timeout_and_exception_are_fatal",
+        "seconds": 0.106
+      },
+      {
+        "name": "tests.test_engine.test_handshake_byte_limit_and_interruption_never_dispatch",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_shutdown_cancels_idle_connections_without_waiting_for_deadlines",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_engine.test_idle_connection_lifetime_expires_without_application_io",
+        "seconds": 0.156
+      },
+      {
+        "name": "tests.test_high_build.test_sdist_metadata_normalization_preserves_content_and_reproducibility",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_high_build.test_sdist_normalization_rejects_links_and_traversal",
+        "seconds": 0.001
+      },
+      {
+        "name": "tests.test_high_conformance.test_qx005_nist_acvp_mldsa65_keygen",
+        "seconds": 0.001
+      },
+      {
+        "name": "tests.test_high_conformance.test_qx005_nist_acvp_mldsa65_signature_verification",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_real_mutual_mldsa_tls_network_and_qx018_binding",
+        "seconds": 0.01
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_classical_identity_cannot_satisfy_default_pq_policy",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_classical_ca_chain_is_not_called_full_pq_authentication",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_unavailable_or_ambiguous_signature_provider_rejected[Kyber768]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_unavailable_or_ambiguous_signature_provider_rejected[SLH-DSA-SHA2-128s]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_unavailable_or_ambiguous_signature_provider_rejected[ML-DSA-44]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_unavailable_or_ambiguous_signature_provider_rejected[Ed25519]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_unavailable_or_ambiguous_signature_provider_rejected[mldsa65]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx023_required_hybrid_authentication_cannot_fallback",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx005_signature_context_audience_identity_purpose_and_algorithm",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx006_key_rotation_revocation_destroy_and_encrypted_persistence",
+        "seconds": 0.006
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx006_corrupted_key_cannot_activate_and_expiry_is_enforced",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx006_transport_signing_key_purpose_separation",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx006_live_identity_revocation_terminates_network_session",
+        "seconds": 0.007
+      },
+      {
+        "name": "tests.test_high_crypto.test_qx006_revocation_capacity_never_forgets_invalidated_keys",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_crypto.test_secret_resolver_errors_are_sanitized",
+        "seconds": 0.001
+      },
+      {
+        "name": "tests.test_high_custody_release.test_managed_local_tls_key_invalidation_closes_active_connection[revoke]",
+        "seconds": 0.011
+      },
+      {
+        "name": "tests.test_high_custody_release.test_managed_local_tls_key_invalidation_closes_active_connection[rotate]",
+        "seconds": 0.013
+      },
+      {
+        "name": "tests.test_high_custody_release.test_vault_import_consistency_backup_restart_and_bounded_lock",
+        "seconds": 0.107
+      },
+      {
+        "name": "tests.test_high_custody_release.test_release_signature_integrity_identity_and_purpose",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_high_examples.test_mldsa65_independent_go_signature_interoperability_both_directions",
+        "seconds": 0.271
+      },
+      {
+        "name": "tests.test_high_examples.test_installed_wheel_secure_cli_client_and_server",
+        "seconds": 0.798
+      },
+      {
+        "name": "tests.test_high_operations.test_qx019_idle_deadline_releases_idle_real_connection",
+        "seconds": 0.16
+      },
+      {
+        "name": "tests.test_high_operations.test_qx019_policy_readiness_has_separate_authentication_deadline",
+        "seconds": 0.108
+      },
+      {
+        "name": "tests.test_high_operations.test_qx013_partial_writes_still_use_real_tls_and_reconstruct_frames",
+        "seconds": 0.009
+      },
+      {
+        "name": "tests.test_high_operations.test_qx019_qx022_write_backpressure_deadline_is_real",
+        "seconds": 0.161
+      },
+      {
+        "name": "tests.test_high_operations.test_qx022_pending_operation_queue_is_bounded",
+        "seconds": 0.009
+      },
+      {
+        "name": "tests.test_high_operations.test_qx022_handshake_admission_and_registry_cleanup",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_high_operations.test_qx022_source_state_cannot_evict_active_or_unreplenished_limits",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_handler_error_cannot_leak_payload_into_exception_or_telemetry",
+        "seconds": 0.006
+      },
+      {
+        "name": "tests.test_high_operations.test_qx009_unsupported_local_keyupdate_is_explicit",
+        "seconds": 0.006
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_error_classification_does_not_carry_exception_text",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_invalid_retry_configuration_is_rejected[0]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_invalid_retry_configuration_is_rejected[4]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_invalid_retry_configuration_is_rejected[True]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_high_operations.test_qx024_bounded_retry_recovers_only_before_tls",
+        "seconds": 0.058
+      },
+      {
+        "name": "tests.test_high_operations.test_qx020_secondary_socket_cleanup_failure_still_invalidates",
+        "seconds": 0.007
+      },
+      {
+        "name": "tests.test_high_operations.test_revocation_between_readiness_and_handler_is_fatal",
+        "seconds": 0.006
+      },
+      {
+        "name": "tests.test_high_operations.test_authentication_failure_is_never_retried",
+        "seconds": 0.007
+      },
+      {
+        "name": "tests.test_high_operations.test_close_deadline_includes_pending_writer_lock",
+        "seconds": 0.057
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_atomic_duplicate_rejection_across_threads_and_restart",
+        "seconds": 0.01
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_capacity_does_not_evict_live_state_and_clock_rollback_fails",
+        "seconds": 0.001
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_scope_expiry_and_malformed_ids_rejected_before_claim",
+        "seconds": 0.001
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_qx018_real_network_replay_scope_enforcement[duplicate-new-session]",
+        "seconds": 0.014
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_qx018_real_network_replay_scope_enforcement[cross-channel]",
+        "seconds": 0.013
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_qx018_real_network_replay_scope_enforcement[cross-tenant]",
+        "seconds": 0.012
+      },
+      {
+        "name": "tests.test_high_replay.test_qx007_qx018_real_network_replay_scope_enforcement[expired]",
+        "seconds": 0.01
+      },
+      {
+        "name": "tests.test_high_replay.test_qx017_application_parser_fuzz",
+        "seconds": 0.137
+      },
+      {
+        "name": "tests.test_high_replay.test_qx017_application_canonical_roundtrip_and_trailing_rejection",
+        "seconds": 0.02
+      },
+      {
+        "name": "tests.test_high_replay.TestDurableReplay.runTest",
+        "seconds": 0.137
+      },
+      {
+        "name": "tests.test_identity.test_qx004_trusted_mutual_identity",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[client-expired]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[client-wrong_usage]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[client-bad_signature]",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[server-expired]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[server-wrong_usage]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_invalid_certificates_cannot_complete_authenticated_handshake[server-bad_signature]",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_qx004_identity_key_substitution_rejected_even_with_valid_chain",
+        "seconds": 0.005
+      },
+      {
+        "name": "tests.test_identity.test_qx004_self_asserted_name_does_not_override_expected_name",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_identity.test_unknown_root_rejected",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_revoked_pin_is_rejected",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_revoked_certificate_crl_rejected",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_malformed_pins_rejected[]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_malformed_pins_rejected[not-a-pin]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_malformed_pins_rejected[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_malformed_pins_rejected[111111111111111111111111111111111111111111111111111111111111111]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_no_unencrypted_or_mismatched_private_key",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_identity.test_wrong_key_password_fails_closed",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_identity.test_mutual_authentication_rejects_missing_client_certificate",
+        "seconds": 0.004
+      },
+      {
+        "name": "tests.test_identity.test_tls12_cannot_downgrade_required_tls13",
+        "seconds": 0.003
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[a..b]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[-invalid.test]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[bad-.test]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[Upper.test]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[*.test]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_invalid_dns_identity_configuration_is_rejected[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_identity.test_supported_classical_certificate_algorithms_interoperate[ecdsa]",
+        "seconds": 0.007
+      },
+      {
+        "name": "tests.test_identity.test_supported_classical_certificate_algorithms_interoperate[rsa]",
+        "seconds": 0.342
+      },
+      {
+        "name": "tests.test_identity.test_weak_rsa_authentication_key_is_rejected",
+        "seconds": 0.034
+      },
+      {
+        "name": "tests.test_identity.test_unencrypted_private_key_file_is_rejected",
+        "seconds": 0.002
+      },
+      {
+        "name": "tests.test_interop.test_qx002_independent_go_crypto_tls_interoperability[classical-client]",
+        "seconds": 0.294
+      },
+      {
+        "name": "tests.test_interop.test_qx002_independent_go_crypto_tls_interoperability[classical-server]",
+        "seconds": 0.014
+      },
+      {
+        "name": "tests.test_interop.test_qx002_independent_go_crypto_tls_interoperability[pq-client]",
+        "seconds": 0.017
+      },
+      {
+        "name": "tests.test_interop.test_qx002_independent_go_crypto_tls_interoperability[pq-server]",
+        "seconds": 0.01
+      },
+      {
+        "name": "tests.test_interop.test_required_hybrid_rejects_independent_classical_server",
+        "seconds": 0.009
+      },
+      {
+        "name": "tests.test_parser.test_parser_fuzz_is_total_and_bounded",
+        "seconds": 0.134
+      },
+      {
+        "name": "tests.test_parser.test_framing_roundtrip",
+        "seconds": 0.078
+      },
+      {
+        "name": "tests.test_parser.test_fixed_length_header_fuzz",
+        "seconds": 0.126
+      },
+      {
+        "name": "tests.test_parser.test_invalid_sequences_rejected[-1]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_parser.test_invalid_sequences_rejected[18446744073709551616]",
+        "seconds": 0.0
+      },
+      {
+        "name": "tests.test_parser.test_invalid_sequences_rejected[True]",
+        "seconds": 0.0
+      }
+    ],
+    "count": 146,
+    "errors": 0,
+    "failures": 0,
+    "seconds": 4.254,
+    "skipped": 0
+  }
+}

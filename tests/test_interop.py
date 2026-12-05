@@ -6,8 +6,9 @@ import subprocess
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
-from quantumx import Limits, Role, Server, connect, spki_pin
+from quantumx import CryptoPolicy, Limits, Role, Server, connect, spki_pin
 from quantumx.errors import AuthenticationError, TransportError
 
 from .conftest import PASSWORD, run
@@ -58,18 +59,38 @@ def arguments(mode, address, own, peer, ca, group="hybrid"):
 
 
 @pytest.mark.parametrize("go_role", ["client", "server"])
-def test_qx002_independent_go_crypto_tls_interoperability(pki, go_peer, go_role):
+@pytest.mark.parametrize("authentication", ["classical", "pq"])
+def test_qx002_independent_go_crypto_tls_interoperability(
+    request, go_peer, go_role, authentication
+):
+    pki = request.getfixturevalue("pq_pki" if authentication == "pq" else "pki")
+
     async def scenario():
-        client, server = pki.issue("client.test"), pki.issue("server.test")
-        cp, sp = (
-            pki.provider(Role.CLIENT, client, server),
-            pki.provider(Role.SERVER, server, client),
+        def kwargs():
+            return {"key": mldsa.MLDSA65PrivateKey.generate()} if authentication == "pq" else {}
+
+        client, server = pki.issue("client.test", **kwargs()), pki.issue("server.test", **kwargs())
+        policy = (
+            CryptoPolicy() if authentication == "pq" else CryptoPolicy.classical_compatibility()
         )
+        cp, sp = (
+            pki.provider(Role.CLIENT, client, server, policy=policy),
+            pki.provider(Role.SERVER, server, client, policy=policy),
+        )
+        bindings = asyncio.Queue()
+        calls = []
+
+        async def bound_echo(session):
+            calls.append(True)
+            assert authentication == "classical", "incompatible PQ chain must not dispatch"
+            await bindings.put(session.channel_binding())
+            await echo_handler(session)
+
         python_server = None
         process = None
         try:
             if go_role == "client":
-                python_server = await Server(sp, echo_handler).start()
+                python_server = await Server(sp, bound_echo).start()
                 args = arguments(
                     "client", f"127.0.0.1:{python_server.port}", client, server, pki.ca
                 )
@@ -81,13 +102,28 @@ def test_qx002_independent_go_crypto_tls_interoperability(pki, go_peer, go_role)
             if go_role == "server":
                 address = (await asyncio.wait_for(process.stdout.readline(), 5)).decode().strip()
                 host, port = address.rsplit(":", 1)
+                if authentication == "pq":
+                    # Go 1.27 deliberately omits ML-DSA from signature_algorithms_cert.
+                    # The strict PQ policy MUST reject this incompatibility, never downgrade.
+                    with pytest.raises((AuthenticationError, TransportError)):
+                        await connect(host, int(port), cp)
+                    await asyncio.wait_for(process.communicate(), 10)
+                    assert process.returncode != 0
+                    return
                 session = await connect(host, int(port), cp)
+                await bindings.put(session.channel_binding())
                 await session.send(b"independent-Python-client")
                 assert await session.receive() == b"independent-Python-client"
                 await session.close()
             out, err = await asyncio.wait_for(process.communicate(), 10)
+            if authentication == "pq":
+                assert process.returncode != 0
+                assert bindings.empty()
+                assert not calls
+                return
             assert process.returncode == 0, err.decode()
             assert b"PASS TLSv1.3 X25519MLKEM768" in out
+            assert b"BINDING " + (await bindings.get()).hex().encode() in out
         finally:
             if process and process.returncode is None:
                 process.kill()

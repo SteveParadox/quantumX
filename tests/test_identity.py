@@ -7,6 +7,7 @@ from OpenSSL import SSL
 
 from quantumx import PinnedPeer, Role, TLSProvider, spki_pin
 from quantumx.errors import AuthenticationError, ConfigurationError
+from quantumx.policy import CryptoPolicy
 
 from .conftest import PKI, handshake
 
@@ -41,6 +42,7 @@ def test_qx004_identity_key_substitution_rejected_even_with_valid_chain(pki):
 def test_qx004_self_asserted_name_does_not_override_expected_name(pki):
     client, server = pki.issue("client.test"), pki.issue("attacker.test")
     cp = TLSProvider(
+        policy=CryptoPolicy.classical_compatibility(),
         role=Role.CLIENT,
         keys=client.keys,
         trust_roots=pki.ca,
@@ -65,6 +67,7 @@ def test_revoked_pin_is_rejected(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     pin = spki_pin(server.cert)
     cp = TLSProvider(
+        policy=CryptoPolicy.classical_compatibility(),
         role=Role.CLIENT,
         keys=client.keys,
         trust_roots=pki.ca,
@@ -113,6 +116,7 @@ def test_no_unencrypted_or_mismatched_private_key(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     with pytest.raises(ConfigurationError):
         TLSProvider(
+            policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=replace(client.keys, private_key=server.keys.private_key),
             trust_roots=pki.ca,
@@ -127,6 +131,7 @@ def test_wrong_key_password_fails_closed(pki):
     client, server = pki.issue("client.test"), pki.issue("server.test")
     with pytest.raises(ConfigurationError):
         TLSProvider(
+            policy=CryptoPolicy.classical_compatibility(),
             role=Role.CLIENT,
             keys=replace(client.keys, password=b"wrong-password-long"),
             trust_roots=pki.ca,
@@ -187,7 +192,7 @@ def test_weak_rsa_authentication_key_is_rejected(pki):
         "client.test", key=rsa.generate_private_key(public_exponent=65537, key_size=2048)
     )
     server = pki.issue("server.test")
-    with pytest.raises(AuthenticationError):
+    with pytest.raises((AuthenticationError, ConfigurationError)):
         handshake(
             pki.provider(Role.CLIENT, client, server), pki.provider(Role.SERVER, server, client)
         )

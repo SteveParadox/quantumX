@@ -1,86 +1,106 @@
 # quantumX
 
-**Experimental communication foundation. Independent cryptographic review and broader
-security validation are still required. Do not treat this as a certified production product.**
+**Experimental. Independent cryptographic review and broader validation are required.
+No formal verification, FIPS validation or production certification is claimed.**
 
-Version 3 replaces the incomplete custom handshake with maintained OpenSSL TLS 1.3,
-requires genuine **X25519MLKEM768**, encrypts records with **AES-256-GCM**, and requires
-**mutual X.509 authentication plus independently provisioned SPKI pins and exact DNS SANs**.
-The installed package has no legacy protocol, plaintext mode, optional authentication,
-classical-only fallback, OQS adapter, or application-controlled traffic-key API.
+Package 0.4.0 hardens the v3 communication foundation: TLS 1.3 with actual
+X25519MLKEM768 establishment, AES-256-GCM records, mutual verified X.509 identities,
+independently configured DNS SANs and SPKI pins. The default authentication policy
+requires ML-DSA-65 endpoint keys and an ML-DSA-65 verified certificate chain.
+Classical authentication requires an explicit compatibility policy. Hybrid key
+establishment remains mandatory under both policies.
 
-Hybrid key establishment is distinct from authentication: the current certificate
-signature policy is classical. This is not post-quantum authentication.
+This branch builds on merged [critical remediation PR #1](https://github.com/SteveParadox/quantumX/pull/1),
+main commit c6bcc83d64a35fcc018632c22ca6197087a26414. See the
+[19-finding remediation matrix](docs/HIGH_SEVERITY_REMEDIATION.md) for evidence and blockers.
+The phase is not declared complete: initiating TLS KeyUpdate is unavailable through
+the binding; strict PQ TLS interoperability with Go is incompatible; hosted CI has
+failed before executing steps. No fallback conceals these limitations.
 
-## Install and verify
+## Verify
 
-Use Python 3.12+ and uv 0.13.9. The committed lock contains exact transitive versions
-and artifact hashes. Go 1.27.4 is required for the independent interoperability tests.
+Supported tested environment: Linux x86-64, Python 3.12.16, uv 0.13.9,
+pyOpenSSL 26.5.1, cryptography 51.0.1 / bundled OpenSSL 4.1.1, Go 1.27.4.
+Python 3.13/3.14 are configured in CI but not verified locally. Linux procfs is
+required for the current ML-DSA TLS credential-loading bridge.
 
 ```sh
 uv sync --frozen --extra dev
 uv run --frozen --extra dev pytest -q
-uv run --frozen --extra dev ruff check quantumx tests demo.py
-uv run --frozen --extra dev ruff format --check quantumx tests demo.py
-uv run --frozen --extra dev bandit -r quantumx demo.py -q
+uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz
+uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz
+uv run --frozen --extra dev bandit -r quantumx demo.py tools -q
+uv run --frozen --extra dev --extra fuzz python fuzz/parsers.py -runs=1000000 -max_len=66200 -rss_limit_mb=512 -seed=1
+uv run --frozen --extra dev python -m tests.soak
 ```
 
-If Go is outside PATH, set QUANTUMX_GO to its executable. Missing Go is a failed
-test requirement, never a skipped interoperability claim.
+Set QUANTUMX_GO if Go is outside PATH. Its absence fails the mandatory independent
+interoperability tests. The system openssl CLI can use a different library from Python.
 
-pyOpenSSL uses the OpenSSL library bundled with cryptography wheels; the system
-`openssl version` can report a different library. The provider requires OpenSSL
-3.5+ and validates the actual negotiated group, TLS version, cipher, ALPN, and identity
-on every connection. Unsupported capabilities cause explicit connection failure.
-The Python binding cannot restrict the offered group list; any classical negotiation
-is rejected **before policy confirmation, establishment or application data**.
+## Secure configuration
 
-## Secure usage
-
-Provision both endpoints with their own CA-issued certificate chain and encrypted
-PKCS#8 private key, trust-root bundle, expected peer DNS name and SHA-256 SPKI pin.
-Exchange pins through an authenticated administrative channel. Never obtain expected
-trust information from an incoming message or an unverified network certificate.
-Both leaf certificates need digitalSignature KU, appropriate serverAuth/clientAuth
-EKU, DNS SAN, BasicConstraints CA=false and a valid chain under strict X.509 validation.
-Private keys must be owned by the process user and mode 0600 on POSIX.
-
-Compute a pin **offline from an independently trusted certificate**:
+Provision each endpoint with its own encrypted PKCS#8 key, CA-issued certificate
+chain, trusted roots, expected peer DNS SAN and independently verified SHA-256 DER
+SPKI pin. Certificates require digitalSignature KU, role-appropriate EKU and CA=false.
+Default PQ authentication requires an entirely ML-DSA-65 verified chain, including
+the root. Never derive trust from incoming certificates, envelopes or addresses.
 
 ```python
 from pathlib import Path
-from cryptography import x509
-from quantumx import spki_pin
+from quantumx import PEMKeyStore, PinnedPeer, Role, TLSProvider, connect
 
-print(spki_pin(x509.load_pem_x509_certificate(Path("trusted-server.pem").read_bytes())))
+async def exchange(passphrase: bytes):
+    provider = TLSProvider(
+        role=Role.CLIENT,
+        keys=PEMKeyStore(Path("client-chain.pem"), Path("client.key"), passphrase),
+        trust_roots=Path("roots.pem"),
+        peer=PinnedPeer("server.example", frozenset(["REPLACE_WITH_VERIFIED_SPKI_SHA256"])),
+    )
+    session = await connect("server.example", 8443, provider)
+    try:
+        await session.send(b"authenticated confidential request")
+        return await session.receive()
+    finally:
+        await session.close()
 ```
 
-Run the example in two terminals. Replace pin placeholders with the independently
-verified values. The passphrase is requested interactively, never in command arguments.
+Replace the pin placeholder with the actual independently provisioned 64 lowercase
+hex digits. The example fails validation until configured. Passphrases belong in a
+secret manager, not source, command arguments, environment dumps or logs.
+
+The executable echo example prompts only through protected getpass, or accepts a
+bounded passphrase through a dedicated inherited `--password-fd N` (N >= 3).
+Both client and server require independently configured trust:
 
 ```sh
 uv run python demo.py server --cert server-chain.pem --key server.key --ca roots.pem --peer-name client.example --peer-spki CLIENT_SPKI_SHA256
 uv run python demo.py client --cert client-chain.pem --key client.key --ca roots.pem --peer-name server.example --peer-spki SERVER_SPKI_SHA256
 ```
 
-For API usage, construct TLSProvider with Role.CLIENT or Role.SERVER and a PEMKeyStore,
-then use connect() or Server().start(). Session.send()/receive()/run() are accessible
-only after mutual TLS, identity policy and encrypted readiness confirmation succeed.
-See [architecture](ARCHITECTURE.md), [provider policy](docs/PROVIDERS.md),
-[wire specification](docs/PROTOCOL.md), [threat model](THREAT_MODEL.md),
-[findings/evidence](SECURITY_AUDIT.md), and [verification](docs/VERIFICATION.md).
+For deliberately classical certificates, configure `CryptoPolicy.classical_compatibility()`
+or the example's `--authentication classical-compatibility` at both endpoints.
+This provides no PQ authentication. `hybrid-required` authentication and SLH-DSA
+are unavailable and fail explicitly; no invented composite signature is offered.
 
-## Migration and limitations
+## Application and custody APIs
 
-The former encryption.py/identity.py APIs and v2 wire format are intentionally removed.
-Useful historical code and all original documents are preserved as inert .txt research
-artifacts, excluded from distribution packages. They contain known vulnerabilities
-and unsupported security claims; see [research notes](research/README.md).
-Applications must migrate to authenticated v3 sessions; there is no compatibility mode.
+Session provides bounded ordered send/receive/dispatch above authenticated TLS.
+`channel_binding()` exposes the public RFC 9266 binding, never traffic secrets.
+For replay-sensitive operations, use ApplicationChannel with a private persistent
+ReplayStore and independently configured MessagePolicy tenant/audience. Durable
+reservation precedes handlers, survives reconnect/restart, and is separate from
+business transaction idempotency. See [message specification](docs/PROTOCOL.md).
 
-Revocation uses configured pin denylists and optional CRL bundles; there is no automatic
-OCSP/CRL download or live revalidation of existing sessions. Pin or credential rotation
-requires a new provider and reconnection. No offline encryption, store-and-forward,
-durable application deduplication, hardware keystore adapter, or ML-DSA authentication
-is implemented. The default lifetime is one hour and byte/message budgets are bounded.
-Python process memory cannot provide a verified zeroization guarantee.
+EncryptedKeyVault provides encrypted, atomic local storage, opaque signing/TLS
+handles, CSRs, activation, expiry, rotation, revocation and destruction. Encrypted
+backup is opt-in; plaintext export is prohibited. See [custody](docs/KEY_CUSTODY.md).
+
+[Architecture](ARCHITECTURE.md), [providers/policies](docs/PROVIDERS.md),
+[threat model](THREAT_MODEL.md), [findings register](SECURITY_AUDIT.md),
+[verification](docs/HIGH_VERIFICATION.md) and [release process](docs/RELEASING.md)
+define the supported security boundary and remaining work.
+
+Legacy v2/OQS code remains inert text in research/archive, excluded from artifacts.
+There is no executable legacy, plaintext or classical-only key-exchange fallback.
+The v2 API/wire break is intentional. Hardware custody, automatic PKI renewal/OCSP,
+distributed exactly-once delivery and post-compromise security are not implemented.

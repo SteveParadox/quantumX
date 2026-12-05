@@ -1,4 +1,7 @@
-# Verification evidence
+# Critical-stage verification evidence (historical)
+
+This report records the first-stage90-test run. Current high-stage results and
+known provider/CI blockers are in [HIGH_VERIFICATION.md](HIGH_VERIFICATION.md).
 
 Executed 2026-12-04 on Linux with Python 3.12.16, pyOpenSSL 26.5.1,
 cryptography 51.0.1 and its **OpenSSL 4.1.1 (1 Dec 2026)** backend.

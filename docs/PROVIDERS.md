@@ -1,91 +1,89 @@
-# Cryptographic and identity providers
+# Cryptographic providers and policy
 
-## Shipped implementation
+## Tested provider and strict configuration
 
-TLSProvider uses pyOpenSSL 26.5.1 and cryptography 51.0.1. Cryptography wheels supply
-their own OpenSSL; source builds use the linked system build. Runtime requires an
-OpenSSL version >=3.5 and successful actual negotiation of all of:
+TLSProvider uses pinned pyOpenSSL 26.5.1 and cryptography 51.0.1. The tested wheel
+links OpenSSL 4.1.1; system CLI OpenSSL 3.5.9 is a different build. Runtime requires
+OpenSSL >=3.5 and successful verification of actual negotiated properties.
 
-| Property | Required value |
+| Property | Enforced value |
 |---|---|
-| Transport version | TLSv1.3 only |
-| Key establishment | X25519MLKEM768, IANA group 4588 / 0x11EC |
-| KEM component | FIPS 203 ML-KEM-768; not pre-standard Kyber |
-| Record cipher | TLS_AES_256_GCM_SHA384 |
-| Application protocol | ALPN quantumx/3 |
-| Authentication | Mutual verified X.509, exact configured DNS SAN and SPKI pin |
-| Leaf key policy | Ed25519; ECDSA >=256 bits; RSA >=3072 bits; additional OpenSSL restrictions apply |
-| Leaf usage | CA=false, digitalSignature KU, role-appropriate serverAuth/clientAuth EKU |
+| Protocol / group | TLS 1.3; X25519MLKEM768 (4588 / 0x11EC), FIPS 203 ML-KEM-768 |
+| Cipher / application | TLS_AES_256_GCM_SHA384; ALPN quantumx/3 |
+| Default authentication | pq-mldsa65: ML-DSA-65 leaf and all verified chain public keys/signatures |
+| Explicit compatibility | classical-compatibility: Ed25519, EC >=256 bits, RSA >=3072 bits; backend restrictions also apply |
+| Unavailable authentication | hybrid-required, composite signatures and SLH-DSA fail explicitly |
+| Identity | Mandatory mutual verified X.509 + independently configured SPKI pins + exact canonical DNS SAN |
+| Usage / validity | CA=false, digitalSignature KU, serverAuth/clientAuth EKU for peer role, valid chain/time |
+| Resumption / early data | No API; cache/tickets disabled; fresh hybrid exchange and Finished required |
+| Key update initiation | Unavailable binding API; mandatory request/configuration fails; reconnect before budgets expire |
 
-There is no application implementation of ML-KEM, X25519, hybrid combining, HKDF,
-Finished or AEAD record construction. OpenSSL performs ephemeral generation, key
-format/parameter validation, encapsulation/decapsulation and TLS key lifecycle.
-quantumX never extracts production traffic secrets or offers a traffic-key API.
+CryptoPolicy is frozen and locally selected, version 1/revision 2026-12-05. Unknown
+versions/revisions/types or unsupported requirements fail validation. Provider
+capabilities report required policy and actual backend, not unconditional availability.
+Session.security records verified group/cipher/protocol/authentication/policy/backend;
+only these non-sensitive properties enter establishment telemetry. Policy changes
+require a new provider and connection; active sessions do not silently change profile.
 
-Capabilities reports backend version and **required policy**, explicitly marking
-availability as conditional on a verified connection. It is not a claim that a
-version string proves a working algorithm. OpenSSL advertises its own implemented
-capabilities in TLS; verify() rejects any negotiated group/cipher/version/ALPN outside
-policy. Missing/incompatible implementations fail connection establishment rather
-than substituting random bytes, legacy Kyber or classical-only security.
+OpenSSL implements X25519, ML-KEM, hybrid combining, TLS HKDF/Finished, independent
+directional keys, record AEAD and nonce/record lifecycle. quantumX adds no primitive,
+combiner or traffic-key derivation/export API. The binding has no group-list setter;
+classical groups may be offered, but a classical selection is rejected before readiness
+or Session access. No weaker retry is allowed.
 
-The public binding currently has no group-list setter. Therefore it can offer
-classical groups as well as hybrid groups and may complete TLS with a classical peer.
-Such a connection is terminated before sending even the readiness preface or exposing
-a Session. This is an explicitly rejected negotiation, not a security fallback.
-A compatible peer selecting a classical group also fails; there is no retry with a
-weaker policy. The independent Go peer fixes its group list to X25519MLKEM768.
+## ML-DSA and authentication limits
 
-No session reuse API, PSK-only mode, early-data API or resumption cache is exposed.
-Session cache is disabled, tickets are disabled where supported, and each new
-connection must demonstrate TLS Finished and the required negotiated group. A future
-resumption feature must separately prove fresh hybrid exchange and policy binding.
+Standalone SignatureProvider supports pure FIPS 204 ML-DSA-65 only: 1952-byte raw
+public key, 3309-byte signature and bounded message <=1 MiB. Successful verify returns
+None; any invalid signature is failure. Trusted DER-SPKI SHA-256 pin and algorithm are
+configured independently, never taken as authority from a signature envelope.
+FIPS 204 context binds the versioned protocol domain and length-prefixed canonical
+identity, audience and purpose (each ASCII <=64 bytes). This is application domain
+separation, not a new composite signature format or TLS authentication handshake.
 
-## Authentication and trust
+The default TLS profile enforces ML-DSA-65 throughout the verified chain; a classical
+CA cannot be mislabeled fully PQ. TLS binds proofs to its transcript and connection.
+ML-DSA algorithm standardization (FIPS 204) is distinct from the
+[current TLS integration draft](https://datatracker.ietf.org/doc/draft-ietf-tls-mldsa/).
+No claim of finalized ML-DSA TLS RFC or certified provider build is made.
 
-PinnedPeer implements AuthenticationProvider. TLS default verification validates the
-chain and proof of private-key possession; no verification override callback is used.
-The identity policy additionally checks exact DNS SAN (no CN fallback, wildcard or
-IDNA inference), validity, usage, leaf status, allowed key type and independently
-configured SPKI SHA-256. Identity is bound to the TLS Connection and never parsed
-from application messages.
+The public pyOpenSSL PKey bridge cannot convert ML-DSA keys in 26.5.1. Credential
+loading therefore uses its public deprecated set_passwd_cb/use_privatekey_file bridge,
+a validated encrypted file and an already-open Linux /proc/self/fd descriptor. The
+callback is cleared immediately. Only its documented deprecation warning is narrowly
+filtered; cryptographic failures are never ignored. No private CFFI pointers are used.
+This bridge is explicitly experimental and fails on unsupported platforms.
 
-Revoked pins always override allowed pins. Optional CRL bundles activate OpenSSL
-CRL_CHECK and CRL_CHECK_ALL. Missing/stale applicable CRLs then fail closed. CRLs are
-not fetched over the network. No OCSP guarantee is claimed.
+ML-DSA primitives interoperate independently with Go 1.27.4 in both directions. Strict
+PQ mutual TLS does not: Go intentionally omits ML-DSA from signature_algorithms_cert
+([Go issue 82536](https://go.dev/issue/82536)); the providers cannot select compatible
+PQ client certificates. Both role rejection cases are regression-tested without
+weakening policy. Go hybrid KEX + classical mutual identity + RFC 9266 binding succeeds
+in both roles. This is not evidence of independent full-PQ TLS interoperability.
 
-The interface allows future reviewed ML-DSA or hybrid authentication providers, but
-the shipped provider rejects unsupported leaf algorithms. Hybrid key establishment
-does not make Ed25519/ECDSA/RSA authentication post-quantum secure.
+## Trust, revocation and extension interfaces
 
-## Key storage
+AuthenticationProvider separates authorization from discovery. No certificate override
+callback can turn chain failures into success. Revoked pins override allowed pins;
+optional supplied CRL bundles enable CRL_CHECK_ALL and missing/stale CRLs fail closed.
+No online OCSP/CRL fetch is implemented. Revocations provide bounded live subscriptions
+and per-I/O checks; see custody documentation for local credential changes.
 
-KeyStore separates credential loading from session cryptography. PEMKeyStore requires
-encrypted PKCS#8 and external passphrase input of at least 12 bytes, loads a matching
-certificate/key pair through maintained libraries, bounds the private-key file to
-64 KiB, rejects a symlink on supported platforms, and enforces user ownership and
-restrictive POSIX file permissions. Use a high-entropy secret-manager passphrase;
-length alone is not an entropy guarantee. Parent directories, certificate/trust files
-and Windows ACLs are operator-controlled trust inputs. No private key export is exposed.
-Passphrase/key objects can remain in process memory; verified erasure is not claimed.
-HSM/KMS/PKCS#11 adapters are not implemented.
+CryptographicProvider, AuthenticationProvider, KeyStore, SignatureProvider and
+SigningHandle are trusted adapter interfaces. Local KeyHandle separates public metadata
+from operations; external HSM/KMS/OS adapters can implement those operation contracts.
+No external adapter or hardware-isolation guarantee is claimed. New adapters require
+review, capability validation, contract tests and equivalent fail-closed enforcement.
 
-## Research providers
+Historical liboqs/kybercffi functionality exists only as excluded inert text. No
+experimental OQS dependency is installed or configurable as a production provider.
 
-The historical kybercffi and liboqs Python implementations are preserved only as text.
-They are excluded from wheels/sdists and cannot be selected through configuration.
-Their legacy Kyber names, custom combination, trust and replay behavior have not been
-promoted to supported providers. Do not install an unrelated PyPI package named oqs
-as a substitute for a reviewed backend.
+## Primary references
 
-## Normative and provider references
-
-- [TLS 1.3, RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html) and [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html).
-- [PQ/traditional TLS hybrid groups, RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html).
-- [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
-- [OpenSSL group negotiation](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_groups_list/).
+- [TLS 1.3 RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html), [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html).
+- [Hybrid TLS groups RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html).
+- [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
+- [RFC 9266 channel binding](https://www.rfc-editor.org/rfc/rfc9266.html).
+- [Cryptography ML-DSA API](https://cryptography.io/en/stable/hazmat/primitives/asymmetric/mldsa/).
 - [pyOpenSSL public TLS API](https://www.pyopenssl.org/en/stable/api/ssl.html).
-- [Go crypto/tls](https://pkg.go.dev/crypto/tls).
-
-Standards alignment describes the algorithms/protocol used. It does not certify the
-application, library build, deployment configuration or compliance regime.
+- [OpenSSL group negotiation](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_groups_list/), [Go crypto/tls](https://pkg.go.dev/crypto/tls).

@@ -1,80 +1,72 @@
 # Architecture
 
-## Boundaries
+The v3 TLS architecture from the critical remediation is retained. Package 0.4.0
+adds custody, authentication policy, replay-sensitive application messages and
+bounded operational controls above that foundation.
 
-| Module | Responsibility | Security boundary |
+| Boundary | Modules/interfaces | Enforcement |
 |---|---|---|
-| provider | OpenSSL TLS configuration, actual negotiation validation | TLS owns ephemeral X25519/ML-KEM, transcript authentication, Finished, directional traffic keys, AEAD and nonces |
-| identity | KeyStore and AuthenticationProvider interfaces; encrypted PEM storage; PinnedPeer | Configured roots, DNS name and pins originate outside the network connection |
-| transport | TLS memory BIO over bounded asynchronous byte streams | Exposes application plaintext only after policy and readiness confirmation |
-| framing | 20-byte v3 header and strict bounded parser | Framing has no independent encryption/authentication; it requires secure transport |
-| engine | Session sequencing, receive, dispatch and termination | Only established authenticated transports can create sessions |
-| network | Client connection, server admission and task ownership | Caps active connections including handshakes; aborts on fatal errors/cancellation |
+| Cryptographic provider | provider.CryptographicProvider / TLSProvider | OpenSSL owns hybrid KEX, TLS key schedule, transcript/Finished, AEAD, nonces and directional secrets; actual negotiation checked |
+| Authentication policy | policy.CryptoPolicy; identity.AuthenticationProvider / PinnedPeer | Immutable local profile; verified roots, exact SAN, pins, usage and algorithm; no peer-selected policy |
+| Signature provider | signatures.SignatureProvider / SigningHandle | Maintained FIPS 204 ML-DSA-65; trusted key pin and bounded identity/audience/purpose context |
+| Custody | identity.KeyStore; keystore handles/vault | Encrypted atomic local persistence; purpose/state/expiry checks; TLS loading and CSR without raw application key export |
+| Secure byte transport | transport.SecureTransport / TLSStream | TLS memory BIO over asyncio streams; authenticated state, deadlines, expiry and terminal cleanup |
+| Ordered messages | framing; engine.Session | Strict bounded v3 frames; directional locks/sequences; authenticated dispatch and bounded pending operations |
+| Durable replay-sensitive operations | messages.ApplicationChannel; replay.ReplayStore | Canonical channel/tenant/audience/ID envelope; SQLite atomic scoped reservation before handler |
+| Network ownership | network; admission | Client/server sockets, bounded pre-TLS retry, connection/handshake/source/identity budgets, cleanup and health counters |
+| Artifact integrity | release; tools/package_release.py | Canonical SHA-256 manifest and independently trusted detached ML-DSA release signing |
 
-The engine depends on SecureTransport rather than TCP. TLSStream is the only shipped
-implementation. CryptographicProvider, AuthenticationProvider and KeyStore are trusted
-extension points: new implementations require security review. Passing arbitrary
-in-process code is not a network authentication boundary.
+These are in-process trusted extension interfaces. Arbitrary in-process plugins are
+not an attacker boundary. No microservices or distributed infrastructure are added.
+SQLite exists only for the explicitly requested atomic persistent replay state.
 
-## Application lifecycle
+## Lifecycle and concurrency
 
-NEW -> HANDSHAKING -> VERIFYING -> CONFIRMING -> ESTABLISHED.
-Failure/cancellation from any active state leads to FAILED; orderly termination moves
-through CLOSING to CLOSED. CLOSED and FAILED are terminal and cannot be re-established.
+OpenSSL owns TLS's internal state machine. The separate application lifecycle is
+NEW → HANDSHAKING → VERIFYING → CONFIRMING → ESTABLISHED → CLOSING → CLOSED.
+Failure/cancellation invalidates the session as FAILED. Terminal sessions cannot
+reactivate. TLS Finished, all local policies and encrypted role-specific readiness
+must succeed before constructing Session or invoking a network handler.
 
-OpenSSL owns the internal TLS handshake state machine. VERIFYING enforces negotiated
-TLS/group/cipher/ALPN, certificate proof of possession and local peer authorization.
-CONFIRMING exchanges fixed role-specific encrypted readiness prefaces after those
-checks. Client waits for server readiness; server sends readiness only after receiving
-the client's. Session objects and application handlers become accessible only afterward.
-This preface confirms acceptance of policy, not a new cryptographic key schedule.
+Each TLSStream/Session/Server belongs to one asyncio event loop. SSL calls and draining
+output BIO are synchronous without intervening awaits, preserving record order.
+Directional locks serialize sequence allocation and receive/commit; dispatch retains
+the receive lock through the handler. Queue admission happens before lock waits,
+and deadlines include those waits. No unbounded message task queue exists.
 
-TLS CertificateVerify authenticates the handshake transcript with the peer's private
-key, and Finished confirms the handshake secrets. TLS binds the ALPN and negotiation
-parameters; independently configured pins bind that authenticated certificate to the
-expected application peer. There are no message-supplied public keys or identity claims.
+Received data is bounded before body allocation. StreamReader's 32 KiB limit can
+overshoot by a bounded platform transport read; BIO feed chunks are 16 KiB and frames
+at most 64 KiB. TLS/control-record wire bytes, session plaintext bytes, messages,
+lifetime, idle time, pending operations, admitted connections and handshakes are capped.
+OS/OpenSSL buffers still vary; no exact total-memory or global DDoS bound is claimed.
 
-## Concurrency and resource ownership
+Server admission runs before task/crypto creation. Source addresses drive rate limits,
+never identity. Authenticated identity caps apply before the application handler.
+Global/source token buckets retain active or unrefilled records; capacity failure
+rejects rather than forgetting rate history. Network health exposes counts only.
 
-Each connection belongs to one asyncio event loop. SSL calls and draining of their
-output BIO occur without an intervening await, preserving ciphertext order. One
-read lock and one write lock serialize the respective stream operations.
-Session locks serialize outbound sequence allocation and inbound validation/commit.
-dispatch_once holds the receive lock through the bounded handler, preserving order
-under concurrent dispatch calls. Handlers must not recursively call receive/dispatch.
+Vault operations use process/thread serialization and bounded lock acquisition.
+Managed rotation commits old retirement/new activation together. Local subscriptions
+abort active sessions; other processes recheck persisted state on their next I/O.
+Replay uses SQLite BEGIN IMMEDIATE and a unique scoped key across threads/processes;
+bounded asynchronous workers preserve reservations even if awaiting dispatch is cancelled.
+Event-loop operations and trusted secret-manager/filesystem calls must be cooperative;
+blocking handlers or stalled storage require OS/service isolation outside this library.
 
-There is no unbounded per-message task queue. A slow handler pauses parsing and TCP
-backpressure propagates. StreamReader limit is 32 KiB (asyncio may overshoot by a bounded
-transport read); reads into OpenSSL are 16 KiB, payloads at most 64 KiB. Parsing checks
-length before reading/allocating the body. Kernel/socket/OpenSSL buffers also consume
-bounded platform-dependent memory, so this is not a claim of an exact process-memory cap.
+## Failure and identity ownership
 
-Limits cap handshake bytes, absolute handshake time, per-frame time including all
-fragments, writes, handlers, connection lifetime, traffic bytes, messages and admitted
-connections. Defaults are specified in [the protocol](docs/PROTOCOL.md).
-Library-controlled resource limits terminate rather than silently extending a session.
-TLS AEAD nonce generation and record validation remain OpenSSL responsibilities.
+Fatal errors clear identity, binding and TLS references before socket cleanup. Handler
+errors are converted to sanitized categories, and telemetry never stringifies errors.
+Cancellation is fatal. CLOSE is authenticated; unauthenticated wire errors do not
+invoke application control handlers. Only pre-TLS connectivity failure can retry,
+with bounded attempts/deadline and an unchanged provider.
 
-The synchronous admission callback checks capacity before creating a handler task.
-Server.close stops listening, cancels active tasks, lets finally blocks abort sockets,
-and then waits for listener cleanup. A handler closing its own server is excluded from
-self-cancellation and finishes its own connection. Startup is serialized; close during
-startup closes the newly created listener before returning a startup error.
+One provider authorizes one configured peer name and up to 16 provisioned rotation pins.
+Providers are immutable policy snapshots; new policy/credentials require a fresh
+provider/connection. Existing sessions never inherit an accidental weaker update.
+Raw traffic secrets are inaccessible. The public RFC 9266 binding is channel identity,
+not an application encryption key. Provider-defined key-update initiation is unsupported
+by this binding; reconnect under strict policy before lifetime/usage limits.
 
-Fatal parsing, authentication, timeout, cancellation, handler or transport errors abort
-the session, clear peer identity and release the SSL connection reference. Provider
-credentials intentionally live with provider contexts until those contexts are released.
-Python/OpenSSL object destruction is not a proven physical erasure mechanism.
-
-## Trust and extension scope
-
-One provider configures one expected peer identity, with up to 16 rotation pins.
-Applications needing multiple authorized identities should construct reviewed routing
-and policy infrastructure; this patch does not infer trust from SNI or message metadata.
-Revocation state is an immutable policy snapshot. Existing sessions require explicit
-termination for immediate revocation.
-
-The old one-shot hybrid envelope, optional trust, custom HKDF and MAC record paths
-are not compatible with v3. All eight original files and the last pre-overwrite OQS
-implementation remain in research/archive as inert .txt files. Distribution manifests
-exclude research and tests; there is no runtime switch to re-enable them.
+The old v2/OQS implementation remains inert archived text, excluded from wheels/sdists.
+No config/import path promotes it to the active runtime.
