@@ -1,88 +1,65 @@
-import time
-from pprint import pprint
+"""Explicitly configured, mutually authenticated encrypted echo example."""
 
-# Assuming the previous module is imported as pq
+import argparse
+import asyncio
+import getpass
+from pathlib import Path
 
-# -----------------------------
-# SETUP TWO PARTIES
-# -----------------------------
-alice = HybridPQKeyManager()
-bob = HybridPQKeyManager()
+from OpenSSL import SSL
 
-# Optional: save/load keys for persistence
-# pq.save_keys(alice, "alice_keys.json", passphrase="secret")
-# pq.save_keys(bob, "bob_keys.json", passphrase="secret")
+from quantumx import PEMKeyStore, PinnedPeer, Role, Server, TLSProvider, connect
+from quantumx.errors import QuantumXError
 
-# -----------------------------
-# SHARED REPLAY/COUNTER CACHE
-# -----------------------------
-replay_cache = ReplayCache()
-sender_counter_cache = {}
 
-# -----------------------------
-# ALICE SENDS MESSAGE TO BOB
-# -----------------------------
-plaintext = "Hello Bob! This is a confidential PQ message."
-envelope = hybrid_encrypt(
-    plaintext=plaintext,
-    peer_keys=bob,
-    signer=alice,
-    session_id=None,
-    use_ephemeral_kyber=True,
-    sender_counter=1
-)
-
-print("=== Envelope Sent ===")
-pprint(envelope)
-
-# -----------------------------
-# BOB RECEIVES MESSAGE
-# -----------------------------
-decrypted_text, sender_fp = hybrid_decrypt(
-    envelope=envelope,
-    my_keys=bob,
-    replay_cache=replay_cache,
-    allowed_skew=3600,
-    replay_ttl=3600,
-    expected_sender_ed_pub_b64=envelope["ed25519_pub"],
-    verify_fingerprint=True,
-    sender_counter_cache=sender_counter_cache
-)
-
-print("\n=== Decrypted Message at Bob ===")
-print("Message:", decrypted_text)
-print("Sender Fingerprint:", sender_fp)
-
-# -----------------------------
-# REPLAY TEST
-# -----------------------------
-try:
-    hybrid_decrypt(
-        envelope=envelope,
-        my_keys=bob,
-        replay_cache=replay_cache,
-        sender_counter_cache=sender_counter_cache
+async def main(args):
+    provider = TLSProvider(
+        role=Role(args.role),
+        keys=PEMKeyStore(args.cert, args.key, getpass.getpass("Key passphrase: ").encode()),
+        trust_roots=args.ca,
+        peer=PinnedPeer(args.peer_name, frozenset([args.peer_spki])),
     )
-except Exception as e:
-    print("\nReplay detection test:", e)
+    if args.role == "client":
+        session = await connect(args.host, args.port, provider)
+        try:
+            await session.send(args.message.encode())
+            reply = await session.receive()
+            if reply != args.message.encode():
+                raise QuantumXError("Unexpected echo")
+            print("Authenticated encrypted echo succeeded.")
+            await session.close()
+        finally:
+            if session.state.value != "closed":
+                session.abort()
+    else:
 
-# -----------------------------
-# SEND SECOND MESSAGE WITH COUNTER INCREMENT
-# -----------------------------
-envelope2 = hybrid_encrypt(
-    plaintext="Second message, counter increments!",
-    peer_keys=bob,
-    signer=alice,
-    session_id=None,
-    use_ephemeral_kyber=True,
-    sender_counter=2
-)
+        async def handle(session):
+            async def echo(_peer, payload):
+                await session.send(payload)
 
-decrypted_text2, _ = hybrid_decrypt(
-    envelope=envelope2,
-    my_keys=bob,
-    replay_cache=replay_cache,
-    sender_counter_cache=sender_counter_cache
-)
-print("\n=== Decrypted Second Message ===")
-print(decrypted_text2)
+            await session.run(echo)
+
+        server = await Server(provider, handle).start(args.host, args.port)
+        print(f"Listening on configured interface, port {server.port}.")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await server.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("role", choices=["client", "server"])
+    parser.add_argument("--cert", type=Path, required=True)
+    parser.add_argument("--key", type=Path, required=True)
+    parser.add_argument("--ca", type=Path, required=True)
+    parser.add_argument("--peer-name", required=True)
+    parser.add_argument("--peer-spki", required=True)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8443)
+    parser.add_argument("--message", default="quantumX authenticated test")
+    try:
+        asyncio.run(main(parser.parse_args()))
+    except KeyboardInterrupt:
+        pass
+    except (QuantumXError, SSL.Error, OSError, TimeoutError):
+        parser.exit(1, "Secure connection failed; check local credentials and security policy.\n")
