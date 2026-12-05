@@ -133,3 +133,32 @@ def test_release_signature_integrity_identity_and_purpose(tmp_path):
     vault.activate(wrong.key_id)
     with pytest.raises(AuthenticationError):
         sign_manifest(wrong, manifest)
+
+
+@pytest.mark.parametrize("purpose", [KeyPurpose.APPLICATION, KeyPurpose.RELEASE])
+def test_direct_vault_tls_credentials_reject_signing_keys(pq_pki, tmp_path, purpose):
+    from OpenSSL import SSL
+
+    from quantumx.keystore import VaultTLSCredentials
+
+    client = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
+    vault = EncryptedKeyVault(tmp_path / "vault", lambda _: PASSWORD)
+    public = client.cert.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    handle = vault.import_encrypted(
+        client.keys.private_key.read_bytes(), "ML-DSA-65", purpose, public
+    )
+    vault.activate(handle.key_id)
+    assert vault.check_active(handle.key_id).purpose == purpose
+
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        handle.tls_credentials(client.keys.certificate_chain)
+
+    # A matching, active certificate and key must not bypass purpose authorization
+    # when the public credential dataclass is constructed directly.
+    credentials = VaultTLSCredentials(handle, client.keys.certificate_chain)
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        credentials.configure(SSL.Context(SSL.TLS_CLIENT_METHOD))
+    with pytest.raises(AuthenticationError, match="Signing keys cannot be used"):
+        credentials.check_active()
