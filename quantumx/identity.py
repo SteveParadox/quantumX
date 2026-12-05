@@ -162,10 +162,12 @@ class PEMKeyStore:
                     ),
                 ):
                     raise ConfigurationError("Unsupported private-key algorithm")
-                if expected_spki is not None and key.public_key().public_bytes(
-                    serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-                ) != expected_spki:
-                    raise ConfigurationError("Private key does not match vault metadata")
+                if expected_spki is not None:
+                    public = key.public_key().public_bytes(
+                        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                    )
+                    if public != expected_spki:
+                        raise ConfigurationError("Private key does not match vault metadata")
                 context.use_certificate_chain_file(str(self.certificate_chain))
                 if isinstance(key, mldsa.MLDSA65PrivateKey):
                     # Public, supported but deprecated bridge: PKey.from_cryptography_key
