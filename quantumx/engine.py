@@ -176,7 +176,8 @@ class Session:
             return None
         # Publish the admission barrier before scheduling, including eager factories.
         self._closing = True
-        operation = self._close(remote=remote)
+        deadline = asyncio.get_running_loop().time() + self._transport.limits.close_timeout
+        operation = self._close(remote=remote, deadline=deadline)
         try:
             task = asyncio.create_task(operation)
         except BaseException:
@@ -200,10 +201,10 @@ class Session:
             # Individual waiter cancellation cannot cancel the termination owner.
             await asyncio.shield(task)
 
-    async def _close(self, *, remote):
+    async def _close(self, *, remote, deadline):
         try:
             # One owner's absolute deadline includes waiting for the writer lock.
-            async with asyncio.timeout(self._transport.limits.close_timeout):
+            async with asyncio.timeout_at(deadline):
                 async with self._send_lock:
                     if self._transport.state in (State.FAILED, State.CLOSED):
                         return
