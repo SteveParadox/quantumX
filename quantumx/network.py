@@ -190,7 +190,7 @@ class Server:
                 listener.close()
                 if self._server is listener:
                     self._server = None
-            if self._closing:
+            if self._closing and not asyncio.current_task().cancelling():
                 raise ConfigurationError("Server closed during startup") from None
             raise
         finally:
@@ -199,15 +199,31 @@ class Server:
         return self
 
     @staticmethod
-    def _abort_connection(record):
+    def _abort_socket(record):
+        try:
+            record.writer.transport.abort()
+        except Exception:
+            try:
+                record.writer.close()
+            except Exception:
+                # No peer-controlled details and no logging failure may
+                # interrupt cleanup of other connections.
+                try:
+                    logger.error("qx.socket_cleanup_failed")
+                except Exception:
+                    pass
+
+    @classmethod
+    def _abort_connection(cls, record):
         try:
             if record.session is not None:
                 record.session.abort()
             elif record.stream is not None:
                 record.stream.abort()
+        except Exception:
+            pass  # Still attempt the independently owned socket cleanup.
         finally:
-            # Even a failing transport cleanup cannot retain the owned socket.
-            record.writer.transport.abort()
+            cls._abort_socket(record)
 
     def _release(self, record):
         if record.released:
@@ -226,7 +242,7 @@ class Server:
         if record.stream is None or record.stream.state not in (State.FAILED, State.CLOSED):
             self._abort_connection(record)
         else:
-            record.writer.transport.abort()
+            self._abort_socket(record)
 
     def _completed(self, record, task):
         try:
@@ -270,6 +286,8 @@ class Server:
         task.add_done_callback(lambda done: self._completed(record, done))
 
     async def _serve(self, reader, record):
+        # Eager task factories may enter here before create_task returns.
+        record.task = asyncio.current_task()
         try:
             if self._closing:
                 return
@@ -323,9 +341,13 @@ class Server:
             self._shutdown_task.add_done_callback(self._observe_shutdown)
         return await asyncio.shield(self._shutdown_task)
 
-    @staticmethod
-    def _observe_shutdown(task):
-        if not task.cancelled():
+    def _observe_shutdown(self, task):
+        if task.cancelled():
+            for record in tuple(self._connections):
+                self._abort_connection(record)
+                if record.task is not None and not record.task.done():
+                    record.task.cancel()
+        else:
             task.exception()
 
     async def _shutdown(self, deadline, initiator):
@@ -358,7 +380,8 @@ class Server:
                 forced += 1
 
             tasks = {
-                record.task for record in records
+                record.task
+                for record in records
                 if record is not initiator and record.task is not None and not record.task.done()
             }
             if tasks:
