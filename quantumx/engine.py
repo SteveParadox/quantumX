@@ -30,17 +30,25 @@ class Session:
         self._send_lock, self._recv_lock = asyncio.Lock(), asyncio.Lock()
         self._pending = 0
         self._close_task = None
+        self._closing = False
 
     @asynccontextmanager
     async def _operation(self, lock, deadline):
+        self._check()
         if self._pending >= self._transport.limits.max_pending_operations:
             raise BackpressureError("Pending operation capacity exhausted")
         self._pending += 1
+        admitted = False
         try:
             async with asyncio.timeout(deadline), lock:
+                self._check()
+                admitted = True
                 yield
         except BaseException:
-            self._transport.abort()
+            # A queued operation rejected by an already-started close must not
+            # interrupt its owner. Errors after admission remain fatal.
+            if admitted or not self._closing:
+                self.abort()
             raise
         finally:
             self._pending -= 1
@@ -65,31 +73,35 @@ class Session:
 
     @property
     def peer(self) -> PeerIdentity | None:
-        return self._transport.peer
+        return None if self._closing else self._transport.peer
 
     @property
     def state(self) -> State:
-        return self._transport.state
+        state = self._transport.state
+        return State.CLOSING if self._closing and state is State.ESTABLISHED else state
 
     def _check(self):
         if self.state is not State.ESTABLISHED or self.peer is None:
             raise StateError("Session is not authenticated and established")
 
+    def _check_transport(self):
+        if self._transport.state is not State.ESTABLISHED or self._transport.peer is None:
+            raise StateError("Session transport is not authenticated and established")
+
+    async def _write_frame(self, kind: Kind, payload: bytes):
+        self._check_transport()
+        if self._send_sequence >= self._transport.limits.max_messages:
+            raise ResourceLimitError("Message budget exhausted")
+        frame = encode_frame(
+            kind, self._send_sequence, payload, self._transport.limits.max_payload
+        )
+        await self._transport.write(frame)
+        self._check_transport()
+        self._send_sequence += 1
+
     async def _send(self, kind: Kind, payload: bytes):
         async with self._operation(self._send_lock, self._transport.limits.write_timeout):
-            try:
-                self._check()
-                if self._send_sequence >= self._transport.limits.max_messages:
-                    raise ResourceLimitError("Message budget exhausted")
-                frame = encode_frame(
-                    kind, self._send_sequence, payload, self._transport.limits.max_payload
-                )
-                await self._transport.write(frame)
-                self._check()
-                self._send_sequence += 1
-            except BaseException:
-                self._transport.abort()
-                raise
+            await self._write_frame(kind, payload)
 
     async def send(self, payload: bytes):
         await self._send(Kind.DATA, payload)
@@ -107,12 +119,16 @@ class Session:
             if header.sequence != self._recv_sequence:
                 raise ProtocolError("Replayed or out-of-order frame")
             payload = await self._transport.read_exactly(header.length)
-        self._check()
+        self._check_transport()
         # No await between the replay check, authorization/state recheck and commit.
-        self._recv_sequence += 1
         if header.kind is Kind.CLOSE:
-            await self._transport.close()
+            self._recv_sequence += 1
+            task = self._begin_close(remote=True)
+            if task is not None:
+                await asyncio.shield(task)
             return None
+        self._check()
+        self._recv_sequence += 1
         return payload
 
     async def receive(self) -> bytes | None:
@@ -152,24 +168,50 @@ class Session:
             pass
 
     def abort(self):
+        self._closing = True
         self._transport.abort()
 
-    async def close(self):
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close())
+    def _begin_close(self, *, remote=False):
+        if self._close_task is not None:
+            return self._close_task
+        if self._transport.state in (State.CLOSING, State.FAILED, State.CLOSED):
+            return None
+        # Publish the admission barrier before scheduling, including eager factories.
+        self._closing = True
+        operation = self._close(remote=remote)
         try:
-            async with asyncio.timeout(self._transport.limits.close_timeout):
-                await asyncio.shield(self._close_task)
+            task = asyncio.create_task(operation)
         except BaseException:
-            self._close_task.cancel()
+            operation.close()
             self.abort()
-            await asyncio.gather(self._close_task, return_exceptions=True)
             raise
+        self._close_task = task
+        task.add_done_callback(self._close_completed)
+        return task
 
-    async def _close(self):
-        if self.state in (State.CLOSING, State.FAILED, State.CLOSED):
-            return
-        # Serialize CLOSE with outstanding writes. Close/cancellation interrupts readers;
-        # a reader rechecks lifecycle before returning plaintext or calling a handler.
-        await self._send(Kind.CLOSE, b"")
-        await self._transport.close()
+    def _close_completed(self, task):
+        # Also covers cancellation before the termination coroutine starts.
+        if task.cancelled():
+            self.abort()
+        else:
+            task.exception()  # Observe failures even if every waiter was cancelled.
+
+    async def close(self):
+        task = self._begin_close()
+        if task is not None:
+            # Individual waiter cancellation cannot cancel the termination owner.
+            await asyncio.shield(task)
+
+    async def _close(self, *, remote):
+        try:
+            # One owner's absolute deadline includes waiting for the writer lock.
+            async with asyncio.timeout(self._transport.limits.close_timeout):
+                async with self._send_lock:
+                    if self._transport.state is State.FAILED:
+                        return
+                    if not remote:
+                        await self._write_frame(Kind.CLOSE, b"")
+                    await self._transport.close()
+        except BaseException:
+            self.abort()
+            raise
