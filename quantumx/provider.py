@@ -126,6 +126,11 @@ class TLSProvider:
                 raise ConfigurationError(
                     "Local key does not satisfy authentication policy"
                 ) from None
+            # Managed custody may have been invalidated since configuration.
+            # Check again immediately before publishing the provider context.
+            check = getattr(keys, "check_active", None)
+            if check is not None:
+                check()
             self.local_certificate = local
             self._context = ctx
         except (SSL.Error, crypto.Error, OSError):
