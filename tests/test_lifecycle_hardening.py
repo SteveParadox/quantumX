@@ -105,7 +105,8 @@ def test_close_waiter_cancellation_and_queued_operations(pq_endpoints, monkeypat
             await actual_close(**kwargs)
 
         async def observed_write(data):
-            kinds.append(parse_header(data[:HEADER.size], session._transport.limits.max_payload).kind)
+            header = parse_header(data[: HEADER.size], session._transport.limits.max_payload)
+            kinds.append(header.kind)
             await actual_write(data)
 
         monkeypatch.setattr(session, "_close", observed_close)
@@ -173,7 +174,10 @@ def test_shutdown_retains_cancellation_resistant_handler_accounting(pq_endpoints
     async def scenario():
         cp, sp = pq_endpoints
         entered, cancelled, release, exited = (
-            asyncio.Event(), asyncio.Event(), asyncio.Event(), asyncio.Event()
+            asyncio.Event(),
+            asyncio.Event(),
+            asyncio.Event(),
+            asyncio.Event(),
         )
         sessions = []
 
@@ -287,3 +291,31 @@ def test_shutdown_timeout_must_be_finite_positive(pq_endpoints, value):
     _, sp = pq_endpoints
     with pytest.raises(ConfigurationError, match="shutdown deadline"):
         Server(sp, echo_handler, Limits(), shutdown_timeout=value)
+
+
+def test_handler_initiated_shutdown_revokes_session_before_return(pq_endpoints):
+    async def scenario():
+        cp, sp = pq_endpoints
+        finished = asyncio.Event()
+        outcomes = []
+
+        async def handler(session):
+            outcomes.append(await server.close())
+            assert session.peer is None
+            with pytest.raises(StateError):
+                await session.send(b"after shutdown")
+            finished.set()
+
+        server = await Server(sp, handler).start()
+        client = await connect("127.0.0.1", server.port, cp)
+        try:
+            await asyncio.wait_for(finished.wait(), 1)
+            assert await client.receive() is None
+            assert outcomes[0].listener_closed
+            await asyncio.sleep(0)
+            assert server.active_connections == 0
+        finally:
+            client.abort()
+            await server.close()
+
+    run(scenario())
