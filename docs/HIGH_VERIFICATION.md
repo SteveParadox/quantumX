@@ -1,4 +1,7 @@
-# High-stage verification evidence
+# High-stage verification evidence (historical)
+
+Current lifecycle corrections and combined results are in
+[POST_MERGE_VERIFICATION.md](POST_MERGE_VERIFICATION.md).
 
 Executed 2026-12-05 on Linux x86-64, Python3.12.16, uv0.13.9,
 pyOpenSSL26.5.1, cryptography51.0.1 with bundled OpenSSL4.1.1 (1 Dec2026),

@@ -36,8 +36,8 @@ jobs:
       - run: go vet tests/signature_peer.go
       - run: test -z "$(gofmt -l tests/interop_peer.go tests/signature_peer.go)"
       - run: uv run --frozen --extra dev pytest -q --junitxml=test-results.xml
-      - run: uv export --frozen --extra dev --no-emit-project --format requirements-txt --output-file audit-requirements.txt --quiet
-      - run: uv run --frozen --extra dev pip-audit -r audit-requirements.txt
+      - run: uv export --frozen --extra dev --extra fuzz --no-emit-project --format requirements-txt --output-file audit-requirements.txt --quiet
+      - run: uv run --frozen --extra dev pip-audit --disable-pip --no-deps --timeout 30 -r audit-requirements.txt
       - run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build
       - run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run --frozen --extra dev python tools/normalize_sdist.py
       - name: Verify installed artifact excludes research and tests
@@ -62,13 +62,18 @@ jobs:
       - name: Runtime SBOM and advisory scan
         run: |
           uv export --frozen --no-emit-project --no-dev --format requirements-txt --output-file "$RUNNER_TEMP/runtime-requirements.txt" --quiet
-          uv run --frozen --extra dev pip-audit -r "$RUNNER_TEMP/runtime-requirements.txt" -f cyclonedx-json -o dist/sbom.cdx.json
+          uv run --frozen --extra dev pip-audit --disable-pip --no-deps --timeout 30 -r "$RUNNER_TEMP/runtime-requirements.txt" -f cyclonedx-json -o dist/sbom.cdx.json
           uv run --frozen --extra dev python tools/package_release.py
+      - name: Bounded lifecycle churn
+        if: matrix.python == '3.12'
+        run: uv run --frozen --extra dev python -m tests.post_churn > lifecycle-churn.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
         with:
           name: quantumx-verification-python-${{ matrix.python }}
           path: |
             dist/
             test-results.xml
+            lifecycle-churn.json
           retention-days: 14
           if-no-files-found: error

@@ -73,3 +73,34 @@ interoperability and operational validation are outstanding. No formal verificat
 FIPS validation, production certification, secure zeroization, hardware custody,
 traffic-analysis resistance or endpoint-malware protection is claimed. The critical
 PR #1 is merged; second-stage properties apply only to this proposed branch until merge.
+
+## Lifecycle correction assumptions
+
+Accepted socket ownership does not depend on coroutine startup. Forced administrative
+shutdown releases transport resources and clears authenticated session state before
+waiting on handlers. Cooperative deadlines bound library-controlled I/O; they do not
+terminate blocking/cancellation-ignoring Python execution. Use process isolation and
+supervision for enforceable worker termination. Saved application copies of identity
+metadata or already-committed side effects cannot be revoked from Python memory.
+
+Encrypted readiness authenticates a peer's protocol assertion, not its internal policy
+execution. Each endpoint enforces its own policy; no remote attestation is claimed.
+Reciprocal close_notify authenticates transport termination only, not transaction commit.
+Unilateral/abnormal close is distinct from successful application receive completion.
+
+The credential backend is explicitly Linux/procfs only. It rejects final symlinks and
+special files, verifies ownership/modes and bounded reads, and uses stable descriptors
+for native parsers with post-load mutation checks. Parent directories, filesystem/OS,
+clock and administrator-controlled trust inputs remain trusted; a privileged attacker
+or hostile filesystem can defeat these assumptions. Windows ACL/reparse guarantees
+are not implemented, so that backend fails explicitly rather than weakening validation.
+
+Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

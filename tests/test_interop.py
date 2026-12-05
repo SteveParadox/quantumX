@@ -123,6 +123,7 @@ def test_qx002_independent_go_crypto_tls_interoperability(
                 return
             assert process.returncode == 0, err.decode()
             assert b"PASS TLSv1.3 X25519MLKEM768" in out
+            assert b"reciprocal-close-notify" in out
             assert b"BINDING " + (await bindings.get()).hex().encode() in out
         finally:
             if process and process.returncode is None:

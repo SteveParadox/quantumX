@@ -179,6 +179,16 @@ func run() error {
 		return err
 	}
 	fmt.Printf("BINDING %x\n", binding)
-	fmt.Printf("PASS TLSv1.3 %s mutual-X509 AES-256-GCM quantumx/3\n", cs.CurveID)
+	// Full bounded TLS shutdown: CloseWrite sends close_notify but leaves reading
+	// available. io.EOF from crypto/tls authenticates the reciprocal close_notify;
+	// abrupt EOF yields io.ErrUnexpectedEOF and fails this independent peer.
+	if err := conn.CloseWrite(); err != nil {
+		return err
+	}
+	var final [1]byte
+	if n, err := conn.Read(final[:]); n != 0 || err != io.EOF {
+		return errors.New("missing reciprocal TLS close_notify")
+	}
+	fmt.Printf("PASS TLSv1.3 %s mutual-X509 AES-256-GCM quantumx/3 reciprocal-close-notify\n", cs.CurveID)
 	return nil
 }

@@ -87,3 +87,31 @@ experimental OQS dependency is installed or configurable as a production provide
 - [Cryptography ML-DSA API](https://cryptography.io/en/stable/hazmat/primitives/asymmetric/mldsa/).
 - [pyOpenSSL public TLS API](https://www.pyopenssl.org/en/stable/api/ssl.html).
 - [OpenSSL group negotiation](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_groups_list/), [Go crypto/tls](https://pkg.go.dev/crypto/tls).
+
+## Credential platform and termination correction
+
+The local credential backend now requires Linux and /proc/self/fd. Private keys are
+regular owned0600 files <=64KiB; certificate chains <=256KiB, trust roots/CRL bundles
+<=1MiB each, with public files owned by root/process user and not group/world writable.
+O_NONBLOCK/O_NOFOLLOW/CLOEXEC, lstat/fstat identity checks, bounded reads and post-load
+mutation checks apply. Native file parsers receive the validated descriptor path, not
+a reopened original path. Exactly one encrypted PKCS8 PEM envelope is accepted; maintained
+libraries validate material/algorithm/key-certificate consistency. Unsupported Windows
+ACL/reparse equivalents are explicitly rejected. Trusted parent directories and OS/storage
+remain prerequisites; no secure-erasure or malicious-filesystem guarantee is made.
+
+OpenSSL's public shutdown/recv API now verifies reciprocal close_notify under bounded
+deadlines. No quiet shutdown or ignored unexpected EOF is enabled. Independent Go uses
+its public CloseWrite and authenticated EOF read, retaining actual hybrid/provider checks.
+See [OpenSSL shutdown](https://docs.openssl.org/3.5/man3/SSL_shutdown/) and
+[pyOpenSSL Connection.shutdown](https://www.pyopenssl.org/en/stable/api/ssl.html).
+
+Joint PR review (2026-12-05): see [review evidence](PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

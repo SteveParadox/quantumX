@@ -53,3 +53,23 @@ public disclosure and remediation; no response-time SLA or bug bounty is promise
 [The register](SECURITY_AUDIT.md) distinguishes resolved defects, unsupported features
 and assurance blockers. PR #1 is merged; this phase is proposed separately above that verified baseline.
 External independent review and broader platform/network validation remain release gates.
+
+Post-merge lifecycle corrections and evidence are in
+[POST_MERGE_FINDINGS.md](docs/POST_MERGE_FINDINGS.md). Credential files require the
+supported Linux/procfs backend; Windows ACL equivalence is not claimed. Graceful close
+requires reciprocal authenticated alerts; administrative server stop invalidates all
+owned sessions and is forced cleanup. Asyncio cancellation cannot kill arbitrary code.
+
+Hosted CI currently cannot start because GitHub visibly reports an account billing
+lock. The owner must resolve that lock and rerun the full matrix. No hosted success,
+financial-account modification or removal of mandatory checks is claimed.
+
+Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

@@ -267,9 +267,10 @@ def test_managed_tls_loads_validated_snapshot_if_source_changes(pq_pki, tmp_path
 
     monkeypatch.setattr(SSL.Context, "use_certificate_chain_file", replace_after_validation)
     context = SSL.Context(SSL.TLS_CLIENT_METHOD)
-    handle.tls_credentials(client.keys.certificate_chain).configure(context)
-    context.check_privatekey()
-    assert SSL.Connection(context, None).get_certificate(as_cryptography=True) == client.cert
+    # The validated snapshot protects provider loading, and the stricter file
+    # adapter additionally rejects concurrent source mutation before publication.
+    with pytest.raises(ConfigurationError, match="changed during loading"):
+        handle.tls_credentials(client.keys.certificate_chain).configure(context)
 
 
 def test_managed_tls_rejects_expiry_during_provider_key_loading(pq_pki, tmp_path, monkeypatch):

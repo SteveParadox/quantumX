@@ -106,3 +106,72 @@ complete Session.close await now has its own configured close deadline; expirati
 cancels the shared close task, invalidates state and releases resources. A real-network
 locked-writer regression verifies the short total deadline. Other admitted operations
 retain their existing independent deadlines.
+
+## Post-merge lifecycle pass — 2026-12-05
+
+Separate same-agent attack-oriented review covered all affected execution paths after
+integration with merged PR #2. This is not external independent cryptographic assurance.
+Before corrections, seven regressions against the PR #1 source tree failed for real
+socket/cancellation, close, shutdown, invalid TLS access, missing alerts, log amplification
+and FIFO-open behavior. Existing90 critical tests passed on that original baseline.
+
+The review checked ownership before task scheduling, exceptions in task creation,
+pre-start cancellation, eager task completion, idempotent release, full-duplex locks,
+shared close/shutdown tasks, per-waiter cancellation, lifetime/credential invalidation,
+OpenSSL alert semantics, exact simultaneous CLOSE trailers, queue/buffer/time limits,
+fixed telemetry labels and credential descriptor lifetimes. Real cryptography remained
+active during integration tests. Administrative stop is explicitly forced cleanup,
+not a fabricated successful application EOF.
+
+An additional combined-path bug was reproduced: if initialization suppresses cancellation
+and returns after its owner has been released, decrementing handshake accounting again
+makes it negative. The post-await ownership/shutdown guard now runs before accounting,
+identity reservation or Session construction; a targeted regression failed before the
+fix and passes afterward. Released initialization cannot dispatch an application handler.
+
+Close/shutdown absolute deadlines now originate at public initiation, before scheduling
+shared jobs, so task scheduling delay cannot renew their budgets. Server resources are
+invalidated synchronously at initiation; shared task cleanup is independent of cancelled
+waiters. Terminal state checks surround TLS/BIO and suspended I/O. Temporary event/I/O
+tasks are cancelled/retrieved even when task creation fails.
+
+The independent Go harness's former one-way Close could issue a TCP reset before a
+reciprocal alert was authenticated. It now uses Go's documented CloseWrite and reads
+authenticated EOF. Both role tests retain hybrid KEX/trust/exporter validation and
+also require reciprocal-close-notify output; missing/tampered alerts still fail locally.
+This tightens the test peer rather than bypassing TLS shutdown checks.
+
+Credential review confirmed Linux/procfs-only enforcement, bounded regular-file reads,
+no final symlink traversal, metadata consistency, supported maintained key parsing and
+stable native-loader descriptors. Malicious parent directories/filesystems, privileged
+attackers, secure memory and non-Linux ACL backends remain outside the supported scope.
+Telemetry exceptions are contained; blocking Python/logging/filesystem code cannot be
+forcibly preempted, and must be isolated operationally where enforceable termination is required.
+
+Hosted CI remains an explicit administrative blocker. Visible GitHub annotations identify
+an account billing lock; no workflow check was disabled, and no billing setting/payment
+was changed. Broader operational validation and independent external review remain gates.
+
+A final remote-close joiner regression found that cancelling receive while it awaited
+shared close could still abort cleanup through the enclosing receive/dispatch failure
+wrapper. The test failed before correction. Close-joiner cancellation is now explicitly
+distinguished from cancelled data I/O while preserving the standard CancelledError type;
+shared cleanup retains ownership, data-I/O cancellation remains fatal, and all186
+combined tests pass. No raw exception details or secret material are added to telemetry.
+
+Continuation also reviewed the concurrent PR #3 credential changes against this loader.
+Four real-key pre-guard controls reproduced purpose/substitution/metadata failures.
+Authoritative managed purpose, canonical metadata and expected-SPKI checks were reused,
+with locked lifecycle revalidation and encrypted snapshot loading; the filesystem
+adapter still rejects concurrent source mutation before activation. All194 combined
+tests pass. PR #3's branch and separate lifecycle implementation remain untouched.
+
+Joint PR review (2026-12-05): see [review evidence](PR_REVIEW.md) for
+startup ownership, lifecycle visibility, queue-independent shared termination and
+exception-contained revocation notifications. The combined suite passes213 tests
+on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
+The account billing lock still blocks hosted verification; merging at the owner's
+request does not resolve R-009 or imply production certification. Linux/procfs,
+responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
+assumptions; arbitrary worker termination and cross-process instantaneous revocation
+are not implemented. quantumX remains experimental.

@@ -366,7 +366,9 @@ def test_close_from_server_handler_does_not_cancel_itself(endpoints):
         try:
             session = await connect("127.0.0.1", server.port, cp, LIMITS)
             await asyncio.wait_for(finished.wait(), 1)
-            assert await session.receive() is None
+            # Administrative shutdown invalidates all sessions, including the initiator.
+            with pytest.raises(TransportError):
+                await session.receive()
         finally:
             await server.close()
 
