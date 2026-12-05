@@ -523,7 +523,9 @@ class VaultTLSCredentials:
     certificate_chain: Path
 
     def check_active(self):
-        self.handle._vault.check_active(self.handle.key_id)
+        record = self.handle._vault.check_active(self.handle.key_id)
+        if record.purpose != KeyPurpose.TRANSPORT:
+            raise AuthenticationError("Signing keys cannot be used as TLS identity keys")
 
     @property
     def expires_at(self):
