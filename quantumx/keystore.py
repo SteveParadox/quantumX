@@ -560,10 +560,13 @@ class VaultTLSCredentials:
         # private-key bytes actually loaded must match authoritative metadata.
         with vault._locked():
             record = self._active_record()
+            password = vault._password(record.key_id)
+            if self._active_record() != record:
+                raise AuthenticationError("TLS credential state changed during configuration")
             PEMKeyStore(
                 self.certificate_chain,
                 vault._path(record.key_id),
-                vault._password(record.key_id),
+                password,
             )._configure(context, expected_spki=bytes.fromhex(record.public_spki))
             if self._active_record() != record:
                 raise AuthenticationError("TLS credential state changed during configuration")
