@@ -177,8 +177,11 @@ def _managed_transport(pq_pki, tmp_path, *, clock=time.time, resolver=None, life
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     handle = vault.import_encrypted(
-        client.keys.private_key.read_bytes(), "ML-DSA-65", KeyPurpose.TRANSPORT,
-        public, lifetime=lifetime
+        client.keys.private_key.read_bytes(),
+        "ML-DSA-65",
+        KeyPurpose.TRANSPORT,
+        public,
+        lifetime=lifetime,
     )
     vault.activate(handle.key_id)
     return vault, handle, client
@@ -250,9 +253,7 @@ def test_managed_tls_rechecks_after_configuration_before_provider_publication(
         pq_pki.provider(Role.CLIENT, managed, server, policy=CryptoPolicy())
 
 
-def test_managed_tls_loads_validated_snapshot_if_source_changes(
-    pq_pki, tmp_path, monkeypatch
-):
+def test_managed_tls_loads_validated_snapshot_if_source_changes(pq_pki, tmp_path, monkeypatch):
     from OpenSSL import SSL
 
     _, handle, client = _managed_transport(pq_pki, tmp_path)
@@ -269,3 +270,21 @@ def test_managed_tls_loads_validated_snapshot_if_source_changes(
     handle.tls_credentials(client.keys.certificate_chain).configure(context)
     context.check_privatekey()
     assert SSL.Connection(context, None).get_certificate(as_cryptography=True) == client.cert
+
+
+def test_managed_tls_rejects_expiry_during_provider_key_loading(pq_pki, tmp_path, monkeypatch):
+    from OpenSSL import SSL
+
+    now = [100]
+    _, handle, client = _managed_transport(pq_pki, tmp_path, clock=lambda: now[0], lifetime=2)
+    original_load = SSL.Context.use_certificate_chain_file
+
+    def expire_after_validation(context, filename):
+        original_load(context, filename)
+        now[0] = 102
+
+    monkeypatch.setattr(SSL.Context, "use_certificate_chain_file", expire_after_validation)
+    with pytest.raises(AuthenticationError, match="inactive, expired or invalidated"):
+        handle.tls_credentials(client.keys.certificate_chain).configure(
+            SSL.Context(SSL.TLS_CLIENT_METHOD)
+        )
