@@ -51,8 +51,8 @@ Concurrent dispatch holds that lock through the handler, preserving delivery ord
 The sender sequence is serialized separately. There is no reset or reconnect reuse.
 
 CLOSE is an authenticated, sequenced, zero-length application termination marker.
-TLSStream then emits close_notify and closes its stream. It does not wait indefinitely
-for a peer's close_notify. EOF/TLS termination before a complete CLOSE is a failure;
+TLSStream then exchanges bounded reciprocal close_notify before reporting graceful closure. It waits only within the complete close deadline
+for an authenticated reciprocal close_notify. EOF/TLS termination before a complete CLOSE is a failure;
 an incomplete frame is never returned. Sending CLOSE is not an acknowledgment that
 previous operations were committed by the remote application.
 
@@ -148,3 +148,35 @@ authenticated and sequenced. Security telemetry uses fixed error categories.
 Pre-queue local BackpressureError rejects new work without changing session state;
 it is recoverable by caller scheduling, with no automatic retry. Capacity exhaustion
 during an admitted authenticated operation remains fatal.
+
+## Corrected readiness and closure semantics
+
+The readiness exchange authenticates the peer's preface bytes on the TLS connection.
+It cannot prove that remote code enforced its claimed policies. Every endpoint must
+independently enforce local group/cipher/protocol/chain/SAN/pin requirements. A malicious
+authorized peer can send the expected bytes without enforcing equivalent authorization;
+no remote attestation or capability guarantee follows. No new capability negotiation
+or downgrade path is introduced, and the fixed v3 prefaces/ALPN are unchanged.
+
+Session.close atomically rejects subsequent application writes, sends at most one
+sequenced CLOSE, and awaits one shared result. Cancelling one waiter only cancels
+that wait; explicit abort/fatal failure invalidates the connection and wins over
+unfinished graceful cleanup. close_timeout bounds the complete Session close including
+writer-lock wait, marker and transport shutdown. Repeated close observes the same result.
+
+Graceful success requires reciprocal authenticated TLS close_notify. OpenSSL shutdown
+and recv handle WANT_READ/WANT_WRITE under that deadline. Abrupt TCP EOF, invalid TLS
+records, missing alerts or truncated application frames fail. At simultaneous local
+close, only the exact next sequenced peer CLOSE may remain as a bounded20-byte trailer;
+no arbitrary application data is silently discarded and called successful completion.
+Receiving application CLOSE permits no trailing application bytes. Local close with
+unreceived responses may fail; graceful transport termination never proves business commit.
+
+Administrative Server.close forces network cleanup, with a separate configurable
+absolute shutdown_timeout (defaults to close_timeout). It is not represented as peer
+application CLOSE or successful business completion. It releases resources under a
+cooperative event loop even if a handler suppresses cancellation; the Python task may
+remain alive and is counted until exit. Self-initiated server stop follows the same rule.
+Termination reason values are fixed local classifications such as reciprocal_close_notify,
+abrupt_eof, peer_notify_before_application_close, shutdown_timeout, tls_shutdown_failed
+or aborted; no untrusted detail is interpolated into telemetry.

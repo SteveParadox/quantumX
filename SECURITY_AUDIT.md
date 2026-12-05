@@ -54,3 +54,12 @@ retention does not provide indefinite exactly-once execution.
 [custody](docs/KEY_CUSTODY.md), [providers](docs/PROVIDERS.md) and
 [adversarial pass](docs/ADVERSARIAL_REVIEW.md) distinguish implemented controls from
 provider guarantees, operational assumptions and unresolved work.
+
+## Post-merge lifecycle corrections
+
+[Dedicated R-001..R-009 register](docs/POST_MERGE_FINDINGS.md) confirms controlled
+reproductions against the PR #1 source tree and tracks corrections on latest main
+including merged PR #2. R-001..R-008 are resolved within the documented supported
+scope. R-009 is partially resolved: actual hosted blocker identified as account
+billing lock, but owner action and successful hosted verification remain outstanding.
+The implementation remains experimental and not fully verified for merge.

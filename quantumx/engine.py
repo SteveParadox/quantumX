@@ -28,8 +28,9 @@ class Session:
         self._transport = transport
         self._send_sequence = self._recv_sequence = 0
         self._send_lock, self._recv_lock = asyncio.Lock(), asyncio.Lock()
-        self._pending = 0
         self._close_task = None
+        self._closing = False
+        self._pending = 0
 
     @asynccontextmanager
     async def _operation(self, lock, deadline):
@@ -39,8 +40,8 @@ class Session:
         try:
             async with asyncio.timeout(deadline), lock:
                 yield
-        except BaseException:
-            self._transport.abort()
+        except BaseException as error:
+            self._operation_failed(error)
             raise
         finally:
             self._pending -= 1
@@ -71,27 +72,32 @@ class Session:
     def state(self) -> State:
         return self._transport.state
 
-    def _check(self):
-        if self.state is not State.ESTABLISHED or self.peer is None:
+    def _check(self, *, allow_closing=False):
+        if (
+            (self._closing and not allow_closing)
+            or self.state is not State.ESTABLISHED
+            or self.peer is None
+        ):
             raise StateError("Session is not authenticated and established")
 
     async def _send(self, kind: Kind, payload: bytes):
         async with self._operation(self._send_lock, self._transport.limits.write_timeout):
             try:
-                self._check()
+                self._check(allow_closing=kind is Kind.CLOSE)
                 if self._send_sequence >= self._transport.limits.max_messages:
                     raise ResourceLimitError("Message budget exhausted")
                 frame = encode_frame(
                     kind, self._send_sequence, payload, self._transport.limits.max_payload
                 )
                 await self._transport.write(frame)
-                self._check()
+                self._check(allow_closing=True)
                 self._send_sequence += 1
-            except BaseException:
-                self._transport.abort()
+            except BaseException as error:
+                self._operation_failed(error)
                 raise
 
     async def send(self, payload: bytes):
+        self._check()  # Reject after close initiation, before writer-lock wait.
         await self._send(Kind.DATA, payload)
 
     async def _receive(self) -> bytes | None:
@@ -111,16 +117,19 @@ class Session:
         # No await between the replay check, authorization/state recheck and commit.
         self._recv_sequence += 1
         if header.kind is Kind.CLOSE:
-            await self._transport.close()
+            await self._join_close(send_marker=False)
             return None
         return payload
 
     async def receive(self) -> bytes | None:
-        async with self._operation(self._recv_lock, self._transport.limits.frame_timeout):
+        async with self._operation(
+            self._recv_lock,
+            self._transport.limits.frame_timeout + self._transport.limits.handler_timeout,
+        ):
             try:
                 return await self._receive()
-            except BaseException:
-                self._transport.abort()
+            except BaseException as error:
+                self._operation_failed(error)
                 raise
 
     async def dispatch_once(self, handler: Handler) -> bool:
@@ -134,42 +143,83 @@ class Session:
                 if payload is None:
                     return False
                 self._check()
-                try:
-                    async with asyncio.timeout(self._transport.limits.handler_timeout):
+                async with asyncio.timeout(self._transport.limits.handler_timeout):
+                    try:
                         await handler(self.peer, payload)
-                except (TimeoutError, asyncio.CancelledError):
-                    raise
-                except Exception as error:
-                    raise sanitized_application_failure(error) from None
+                    except (TimeoutError, asyncio.CancelledError):
+                        raise
+                    except Exception as error:
+                        raise sanitized_application_failure(error) from None
                 self._check()
                 return True
-            except BaseException:
-                self._transport.abort()
+            except BaseException as error:
+                self._operation_failed(error)
                 raise
 
     async def run(self, handler: Handler):
         while await self.dispatch_once(handler):
             pass
 
+    def _operation_failed(self, error):
+        if (
+            (
+                isinstance(error, StateError)
+                or isinstance(error, asyncio.CancelledError)
+                and getattr(error, "_qx_close_waiter", False) is True
+                and self._close_task is not None
+            )
+            and self._closing
+            and self.state in (State.ESTABLISHED, State.CLOSING, State.CLOSED)
+        ):
+            return  # Expected rejection of operations invalidated by graceful close.
+        self._transport.abort()
+
     def abort(self):
+        self._closing = True
         self._transport.abort()
 
     async def close(self):
+        await self._join_close(send_marker=True)
+
+    async def _join_close(self, *, send_marker):
         if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close())
+            self._closing = True  # Atomic initiation before any await; reject new writes.
+            deadline = asyncio.get_running_loop().time() + self._transport.limits.close_timeout
+            coroutine = self._close(send_marker, deadline)
+            try:
+                self._close_task = asyncio.create_task(coroutine)
+            except BaseException:
+                coroutine.close()
+                self.abort()
+                raise
+            self._close_task.add_done_callback(
+                lambda task: task.exception() if not task.cancelled() else None
+            )
+        # Propagate cancellation without letting enclosing receive/dispatch wrappers
+        # mistake a cancelled close joiner for cancelled data I/O and abort cleanup.
         try:
-            async with asyncio.timeout(self._transport.limits.close_timeout):
-                await asyncio.shield(self._close_task)
-        except BaseException:
-            self._close_task.cancel()
-            self.abort()
-            await asyncio.gather(self._close_task, return_exceptions=True)
+            await asyncio.shield(self._close_task)
+        except asyncio.CancelledError as error:
+            # Preserve the exact standard cancellation type so outer asyncio
+            # deadline contexts can still translate their own expiry correctly.
+            error._qx_close_waiter = True
             raise
 
-    async def _close(self):
-        if self.state in (State.CLOSING, State.FAILED, State.CLOSED):
+    async def _close(self, send_marker, deadline):
+        if self.state in (State.FAILED, State.CLOSED):
             return
-        # Serialize CLOSE with outstanding writes. Close/cancellation interrupts readers;
-        # a reader rechecks lifecycle before returning plaintext or calling a handler.
-        await self._send(Kind.CLOSE, b"")
-        await self._transport.close()
+        try:
+            async with asyncio.timeout_at(deadline):
+                if send_marker:
+                    await self._send(Kind.CLOSE, b"")
+                trailer = (
+                    encode_frame(
+                        Kind.CLOSE, self._recv_sequence, b"", self._transport.limits.max_payload
+                    )
+                    if send_marker
+                    else b""
+                )
+                await self._transport.close(expected_trailer=trailer)
+        except BaseException:
+            self.abort()
+            raise

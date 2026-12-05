@@ -73,3 +73,24 @@ interoperability and operational validation are outstanding. No formal verificat
 FIPS validation, production certification, secure zeroization, hardware custody,
 traffic-analysis resistance or endpoint-malware protection is claimed. The critical
 PR #1 is merged; second-stage properties apply only to this proposed branch until merge.
+
+## Lifecycle correction assumptions
+
+Accepted socket ownership does not depend on coroutine startup. Forced administrative
+shutdown releases transport resources and clears authenticated session state before
+waiting on handlers. Cooperative deadlines bound library-controlled I/O; they do not
+terminate blocking/cancellation-ignoring Python execution. Use process isolation and
+supervision for enforceable worker termination. Saved application copies of identity
+metadata or already-committed side effects cannot be revoked from Python memory.
+
+Encrypted readiness authenticates a peer's protocol assertion, not its internal policy
+execution. Each endpoint enforces its own policy; no remote attestation is claimed.
+Reciprocal close_notify authenticates transport termination only, not transaction commit.
+Unilateral/abnormal close is distinct from successful application receive completion.
+
+The credential backend is explicitly Linux/procfs only. It rejects final symlinks and
+special files, verifies ownership/modes and bounded reads, and uses stable descriptors
+for native parsers with post-load mutation checks. Parent directories, filesystem/OS,
+clock and administrator-controlled trust inputs remain trusted; a privileged attacker
+or hostile filesystem can defeat these assumptions. Windows ACL/reparse guarantees
+are not implemented, so that backend fails explicitly rather than weakening validation.

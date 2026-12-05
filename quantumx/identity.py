@@ -14,6 +14,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 from OpenSSL import SSL
 
 from .errors import AuthenticationError, ConfigurationError
+from .files import credential_file
 from .policy import DEFAULT_POLICY, CryptoPolicy
 
 ENCRYPTED_PRIVATE_KEY_HEADER = b"-----BEGIN ENCRYPTED PRIVATE KEY-----"
@@ -126,25 +127,23 @@ class PEMKeyStore:
     password: bytes = field(repr=False)
 
     def configure(self, context: SSL.Context) -> None:
-        import os
-        import stat
+        self._configure(context)
 
-        if not isinstance(self.password, bytes) or len(self.password) < 12:
-            raise ConfigurationError("An external key passphrase of at least 12 bytes is required")
+    def _configure(self, context: SSL.Context, *, expected_spki: bytes | None = None) -> None:
+        if not isinstance(self.password, bytes) or not 12 <= len(self.password) <= 1024:
+            raise ConfigurationError("An external key passphrase of 12..1024 bytes is required")
         try:
-            flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(self.private_key, flags)
-            with os.fdopen(fd, "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-                    raise ConfigurationError("Invalid private-key file")
-                if os.name == "posix" and (info.st_mode & 0o077 or info.st_uid != os.geteuid()):
-                    raise ConfigurationError(
-                        "Private-key file must be owned by this user with mode 0600"
-                    )
-                raw = stream.read(65537)
-                if not raw.startswith(ENCRYPTED_PRIVATE_KEY_HEADER):
-                    raise ConfigurationError("Encrypted PKCS#8 is required")
+            with credential_file(self.private_key, limit=65536, private=True) as (raw, _):
+                header = ENCRYPTED_PRIVATE_KEY_HEADER
+                pattern = (
+                    rb"\s*"
+                    + re.escape(header)
+                    + rb"\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+"
+                    + re.escape(header.replace(b"BEGIN", b"END"))
+                    + rb"\s*"
+                )
+                if not re.fullmatch(pattern, raw):
+                    raise ConfigurationError("Exactly one encrypted PKCS#8 key is required")
                 key = serialization.load_pem_private_key(raw, self.password)
                 if not isinstance(
                     key,
@@ -156,25 +155,34 @@ class PEMKeyStore:
                     ),
                 ):
                     raise ConfigurationError("Unsupported private-key algorithm")
-                context.use_certificate_chain_file(str(self.certificate_chain))
+                if expected_spki is not None:
+                    public = key.public_key().public_bytes(
+                        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                    )
+                    if public != expected_spki:
+                        raise ConfigurationError("Private key does not match vault metadata")
+                with credential_file(self.certificate_chain, limit=262144) as (_, descriptor):
+                    context.use_certificate_chain_file(descriptor)
                 if isinstance(key, mldsa.MLDSA65PrivateKey):
-                    # Public, supported but deprecated bridge: PKey.from_cryptography_key
-                    # cannot load ML-DSA in pyOpenSSL 26.5.1. No private CFFI access.
                     import warnings
 
-                    if os.name != "posix" or not Path("/proc/self/fd").is_dir():
-                        raise ConfigurationError("ML-DSA TLS loading requires Linux procfs")
                     with warnings.catch_warnings():
                         warnings.filterwarnings(
                             "ignore",
                             category=DeprecationWarning,
                             message="Context.set_passwd_cb is deprecated.*",
                         )
-                        context.set_passwd_cb(lambda *_: self.password)
-                        try:
-                            context.use_privatekey_file(f"/proc/self/fd/{stream.fileno()}")
-                        finally:
-                            context.set_passwd_cb(lambda *_: b"")
+                        import tempfile
+
+                        # Native loading consumes the same validated encrypted bytes.
+                        with tempfile.TemporaryFile(mode="w+b") as snapshot:
+                            snapshot.write(raw)
+                            snapshot.flush()
+                            context.set_passwd_cb(lambda *_: self.password)
+                            try:
+                                context.use_privatekey_file(f"/proc/self/fd/{snapshot.fileno()}")
+                            finally:
+                                context.set_passwd_cb(lambda *_: b"")
                 else:
                     context.use_privatekey(key)
                 context.check_privatekey()

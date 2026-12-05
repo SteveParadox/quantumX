@@ -12,3 +12,5 @@ dist/
 *.keylog
 audit-requirements.txt
 test-results.xml
+
+lifecycle-churn.json

@@ -82,3 +82,6 @@ be resolved; no security setting was weakened to bypass it.
 The adversarial pass was performed separately by the implementation agent, not an
 external cryptographer. Broader platform/load/fuzz coverage, operational validation
 and external independent cryptographic review remain required.
+
+Current post-merge lifecycle verification is in [POST_MERGE_VERIFICATION.md](POST_MERGE_VERIFICATION.md).
+The above90-case record is historical; it is not hosted verification of the corrected tree.

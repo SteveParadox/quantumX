@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 from OpenSSL import SSL, crypto
 
 from .errors import AuthenticationError, ConfigurationError
+from .files import credential_file
 from .identity import AuthenticationProvider, KeyStore, PeerIdentity, PinnedPeer
 from .policy import DEFAULT_POLICY, AuthenticationMode, CryptoPolicy, NegotiatedSecurity
 from .revocation import Revocations
@@ -97,13 +98,15 @@ class TLSProvider:
             # Default verifier, with no callback capable of overriding chain failures.
             ctx.set_verify(SSL.VERIFY_PEER | SSL.VERIFY_FAIL_IF_NO_PEER_CERT)
             ctx.set_verify_depth(4)
-            ctx.load_verify_locations(str(trust_roots))
+            with credential_file(trust_roots, limit=1048576) as (_, descriptor):
+                ctx.load_verify_locations(descriptor)
             store = ctx.get_cert_store()
             if store is None:
                 raise ConfigurationError("Certificate store is unavailable")
             flags = crypto.X509StoreFlags.X509_STRICT
             if crl_bundle is not None:
-                store.load_locations(str(crl_bundle))
+                with credential_file(crl_bundle, limit=1048576) as (_, descriptor):
+                    store.load_locations(descriptor)
                 flags |= crypto.X509StoreFlags.CRL_CHECK | crypto.X509StoreFlags.CRL_CHECK_ALL
             store.set_flags(flags)
             keys.configure(ctx)
@@ -126,6 +129,11 @@ class TLSProvider:
                 raise ConfigurationError(
                     "Local key does not satisfy authentication policy"
                 ) from None
+            # Managed custody may have been invalidated since configuration.
+            # Check again immediately before publishing the provider context.
+            check = getattr(keys, "check_active", None)
+            if check is not None:
+                check()
             self.local_certificate = local
             self._context = ctx
         except (SSL.Error, crypto.Error, OSError):

@@ -125,3 +125,13 @@ Legacy v2/OQS code remains inert text in research/archive, excluded from artifac
 There is no executable legacy, plaintext or classical-only key-exchange fallback.
 The v2 API/wire break is intentional. Hardware custody, automatic PKI renewal/OCSP,
 distributed exactly-once delivery and post-compromise security are not implemented.
+
+## Post-merge lifecycle corrections
+
+The separate corrective branch adds deterministic accepted-socket ownership, atomic
+shared close operations, bounded forced server shutdown, reciprocal TLS closure,
+rate-limited security telemetry and Linux/procfs credential loading. See the
+[R-001..R-009 findings/evidence](docs/POST_MERGE_FINDINGS.md). It builds on merged
+high-severity PR #2 and preserves its cryptographic policies. GitHub's account billing
+lock prevents hosted execution; this branch must remain draft until the full matrix
+runs successfully. The implementation remains experimental.

@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from .admission import DEFAULT_ADMISSION, Admission, AdmissionPolicy
 from .engine import Session
-from .errors import ConfigurationError, ConnectivityError, ResourceLimitError, classify_failure
+from .errors import ConfigurationError, ConnectivityError, ResourceLimitError
 from .provider import CryptographicProvider, Role
+from .telemetry import DEFAULT_TELEMETRY, Event, SecurityTelemetry
 from .transport import Limits, State, TLSStream
 
 logger = logging.getLogger("quantumx")
@@ -84,6 +86,18 @@ async def connect(
         raise
 
 
+@dataclass(eq=False)
+class AcceptedConnection:
+    reader: asyncio.StreamReader
+    writer: asyncio.StreamWriter
+    task: asyncio.Task | None = None
+    stream: TLSStream | None = None
+    released: bool = False
+    source: str | None = None
+    handshaking: bool = True
+    principal: str | None = None
+
+
 class Server:
     def __init__(
         self,
@@ -91,6 +105,9 @@ class Server:
         handler: ConnectionHandler,
         limits: Limits = DEFAULT_LIMITS,
         admission: AdmissionPolicy = DEFAULT_ADMISSION,
+        *,
+        shutdown_timeout: float | None = None,
+        telemetry: SecurityTelemetry = DEFAULT_TELEMETRY,
     ):
         if provider.role is not Role.SERVER:
             raise ConfigurationError("A server provider is required")
@@ -101,13 +118,24 @@ class Server:
         self._starting = False
         self._admission = Admission(admission)
         self._handshaking = 0
-        self._identities: dict[str, int] = {}
+        self._identities = {}
         self._accepted = self._rejected = 0
+        self._connections: set[AcceptedConnection] = set()
+        self._close_task = None
+        self._unresponsive: set[asyncio.Task] = set()
+        self._telemetry = telemetry
+        budget = limits.close_timeout if shutdown_timeout is None else shutdown_timeout
+        if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 3600:
+            raise ConfigurationError("Invalid server shutdown deadline")
+        self.shutdown_timeout = budget
 
     @property
     def health(self):
         return {
-            "active": len(self._tasks),
+            "active": len(self._connections),
+            "owned_transports": len(self._connections),
+            "unresponsive_tasks": len(self._unresponsive),
+            "counters": self._telemetry.counters,
             "handshaking": self._handshaking,
             "accepted": self._accepted,
             "rejected": self._rejected,
@@ -116,7 +144,7 @@ class Server:
 
     @property
     def active_connections(self) -> int:
-        return len(self._tasks)
+        return len(self._connections)
 
     @property
     def port(self) -> int:
@@ -141,44 +169,101 @@ class Server:
             self._starting = False
         return self
 
+    def _abort_writer(self, writer):
+        try:
+            writer.transport.abort()
+        except Exception:
+            try:
+                writer.close()
+            except Exception:
+                self._telemetry.record(Event.CONNECTION_FAILED)
+
+    def _release(self, owned):
+        if owned.released:
+            return
+        owned.released = True
+        self._connections.discard(owned)
+        if owned.handshaking:
+            self._handshaking -= 1
+            owned.handshaking = False
+        if owned.source is not None:
+            self._admission.leave(owned.source)
+        if owned.principal is not None:
+            self._identities[owned.principal] -= 1
+            if not self._identities[owned.principal]:
+                del self._identities[owned.principal]
+        if owned.stream is not None and owned.stream.state is not State.CLOSED:
+            owned.stream.abort()
+        else:
+            self._abort_writer(owned.writer)
+
+    def _done(self, owned, task):
+        self._release(owned)  # Also executes when coroutine never began.
+        self._tasks.discard(task)
+        self._unresponsive.discard(task)
+        if not task.cancelled():
+            task.exception()  # Retrieve failures even after a shutdown deadline.
+
     def _admit(self, reader, writer):
-        # Synchronous admission runs before task creation and includes handshakes.
+        # Register ownership synchronously before task scheduling or TLS initialization.
         if (
             self._closing
+            or len(self._connections) >= self.limits.max_connections
             or len(self._tasks) >= self.limits.max_connections
             or self._handshaking >= min(self.limits.max_handshakes, self.limits.max_connections)
         ):
-            writer.transport.abort()
+            self._abort_writer(writer)
+            self._telemetry.record(Event.REJECTED)
             self._rejected += 1
-            logger.info("qx.capacity_rejected")
             return
         address = writer.get_extra_info("peername")
         source = str(address[0]) if address else "unknown"
         if not self._admission.enter(source):
             self._rejected += 1
-            writer.transport.abort()
-            logger.info("qx.admission_rejected")
+            self._abort_writer(writer)
+            self._telemetry.record(Event.REJECTED)
             return
         self._accepted += 1
         self._handshaking += 1
-        task = asyncio.create_task(self._serve(reader, writer, source))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-
-    async def _serve(self, reader, writer, source):
-        stream = None
-        handshaking = True
-        principal = None
+        owned = AcceptedConnection(reader, writer, source=source)
+        self._connections.add(owned)
+        self._telemetry.record(Event.ADMITTED)
+        coroutine = self._serve(owned)
         try:
-            stream = TLSStream(reader, writer, self._provider, self.limits)
+            task = asyncio.create_task(coroutine)
+        except BaseException as error:
+            coroutine.close()
+            self._release(owned)
+            self._telemetry.record(Event.TASK_FAILED)
+            if not isinstance(error, Exception):
+                raise
+            return
+        owned.task = task
+        self._tasks.add(task)
+        task.add_done_callback(lambda completed: self._done(owned, completed))
+
+    async def _serve(self, owned):
+        established = False
+        try:
+            if owned.released or self._closing:
+                return
+            stream = TLSStream(
+                owned.reader, owned.writer, self._provider, self.limits, telemetry=self._telemetry
+            )
+            owned.stream = stream
             await stream.establish()
+            if owned.released or self._closing:
+                return
+            established = True
             self._handshaking -= 1
-            handshaking = False
+            owned.handshaking = False
             name = stream.peer.name
             if self._identities.get(name, 0) >= self._admission.policy.max_per_identity:
                 raise ResourceLimitError("Identity connection quota exhausted")
             self._identities[name] = self._identities.get(name, 0) + 1
-            principal = name
+            owned.principal = name
+            if owned.released or self._closing:
+                return
             session = Session(stream)
             async with asyncio.timeout(self.limits.max_lifetime):
                 await self._handler(session)
@@ -187,36 +272,65 @@ class Server:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            # Includes TLS and handler errors. Never print exception text or peer data.
-            logger.info(
-                "qx.connection_failed", extra={"failure": classify_failure(error).code.value}
+            self._telemetry.record(
+                Event.CONNECTION_FAILED if established else Event.HANDSHAKE_FAILED
             )
+            if isinstance(error, ResourceLimitError):
+                self._telemetry.record(Event.CAPACITY)
         finally:
-            if handshaking:
-                self._handshaking -= 1
-            self._admission.leave(source)
-            if principal is not None:
-                self._identities[principal] -= 1
-                if not self._identities[principal]:
-                    del self._identities[principal]
-            if stream is not None and stream.state is not State.CLOSED:
-                stream.abort()
-            else:
-                writer.transport.abort()
+            self._release(owned)
 
     async def close(self):
-        self._closing = True
-        if self._server is not None:
-            self._server.close()
-        current = asyncio.current_task()
-        tasks = tuple(task for task in self._tasks if task is not current)
+        if self._close_task is None:
+            self._closing = True
+            if self._server is not None:
+                self._server.close()
+            initiator = asyncio.current_task()
+            deadline = asyncio.get_running_loop().time() + self.shutdown_timeout
+            if self._connections:
+                self._telemetry.record(Event.FORCED_SHUTDOWN)
+            for owned in tuple(self._connections):
+                self._release(owned)
+            coroutine = self._shutdown(initiator, deadline)
+            try:
+                self._close_task = asyncio.create_task(coroutine)
+            except BaseException:
+                coroutine.close()
+                for owned in tuple(self._connections):
+                    self._release(owned)
+                for task in tuple(self._tasks):
+                    if task is not initiator:
+                        task.cancel()
+                raise
+            self._close_task.add_done_callback(
+                lambda task: task.exception() if not task.cancelled() else None
+            )
+        # Cancellation of a waiter never transfers ownership or cancels cleanup.
+        await asyncio.shield(self._close_task)
+
+    async def _shutdown(self, initiator, deadline):
+        loop = asyncio.get_running_loop()
+        # Administrative shutdown is forced: graceful Session.close is an explicit
+        # application operation, never inferred from cancellation of a handler.
+        if self._connections:
+            self._telemetry.record(Event.FORCED_SHUTDOWN)
+        # Network resources do not depend on handlers honoring cancellation.
+        for owned in tuple(self._connections):
+            self._release(owned)
+        tasks = tuple(task for task in self._tasks if task is not initiator and not task.done())
         for task in tasks:
             task.cancel()
         if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        self._tasks.difference_update(tasks)
-        # asyncio.Server.wait_closed can wait for accepted transports. First
-        # cancel/abort them; a handler invoking close must finish its own session
-        # before a later external close can await full listener cleanup.
-        if self._server is not None and current not in self._tasks:
-            await self._server.wait_closed()
+            _, pending = await asyncio.wait(tasks, timeout=max(0, deadline - loop.time()))
+            self._unresponsive.update(pending)
+            if pending:
+                self._telemetry.record(Event.UNRESPONSIVE)
+                self._telemetry.record(Event.FORCED_SHUTDOWN)
+        # No gather on stubborn tasks; registry stays bounded and tracks their eventual exit.
+        if self._server is not None:
+            try:
+                async with asyncio.timeout_at(deadline):
+                    await self._server.wait_closed()
+            except TimeoutError:
+                self._telemetry.record(Event.FORCED_SHUTDOWN)
+        self._telemetry.flush()

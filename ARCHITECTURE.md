@@ -70,3 +70,35 @@ by this binding; reconnect under strict policy before lifetime/usage limits.
 
 The old v2/OQS implementation remains inert archived text, excluded from wheels/sdists.
 No config/import path promotes it to the active runtime.
+
+## Post-merge ownership and termination correction
+
+AcceptedConnection registers each reader/writer synchronously before creating its
+handler task. A bounded owner registry and task registry hold deterministic release
+paths in both finally and task-done callbacks; cancellation before coroutine startup
+and task-creation failure still abort the socket. Cleanup is idempotent and restores
+admission/identity/handshake accounting exactly once.
+
+Session.close records intent before awaiting, rejects new writes, and shares a single
+owned cleanup task/result. Cancelling one waiter does not cancel cleanup. Already
+admitted writes serialize before the single CLOSE marker. Failed/closed states remain
+terminal. TLSStream separately owns bounded reciprocal TLS shutdown; every SSL/BIO
+operation rechecks state around suspension, and close/abort events wake pending I/O
+without cancelling unrelated caller tasks. Full-duplex reads/writes remain separate.
+
+Server.close is an administrative forced stop: listener admission stops immediately,
+all owned transports/identities are invalidated, and cancelled handlers are waited on
+only until the absolute shutdown_timeout budget (default Limits.close_timeout).
+Unresponsive tasks remain tracked in a bounded registry until they exit. A handler
+calling close is excluded from self-wait, but its network session is also invalidated.
+Graceful application shutdown should use Session.close before administrative stop.
+Caller cancellation does not abandon the independently owned server cleanup task.
+Python cannot forcibly stop arbitrary blocking code; isolate untrusted/noncooperative
+workloads in supervised processes. Event-loop progress and nonblocking callbacks/storage
+remain assumptions.
+
+SecurityTelemetry uses fixed saturating counters and at most one aggregate log per
+configured interval, with no source/identity labels. The default aggregator is shared
+process-wide; pass a dedicated instance for listener-specific counters. Logging errors
+cannot bypass enforcement; handlers must be nonblocking (use bounded operational log
+queues when appropriate). No raw exception strings or cryptographic material are logged.
