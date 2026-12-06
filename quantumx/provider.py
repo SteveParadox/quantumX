@@ -222,6 +222,9 @@ class TLSProvider:
 
     def authenticate(self, connection: SSL.Connection) -> tuple[PeerIdentity, NegotiatedSecurity]:
         """Validate this connection once and return its identity/security snapshot atomically."""
+        # Existing providers may impose additional policy in security(). Preserve it.
+        if getattr(self.security, "__func__", None) is not TLSProvider.security:
+            return self.verify(connection), self.security(connection)
         identity = self.verify(connection)
         return identity, self._negotiated_security(connection)
 

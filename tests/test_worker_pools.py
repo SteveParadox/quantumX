@@ -112,7 +112,8 @@ def test_thread_creation_failure_restores_admission(monkeypatch):
     run(scenario())
 
 
-def test_actual_tls_verifies_peer_once_per_endpoint(endpoints, monkeypatch):
+@pytest.mark.parametrize("custom_security", [False, True, "reject"])
+def test_actual_tls_verifies_peer_once_per_endpoint(endpoints, monkeypatch, custom_security):
     from quantumx import Limits, Server, connect
 
     from .test_engine import echo_handler
@@ -120,6 +121,19 @@ def test_actual_tls_verifies_peer_once_per_endpoint(endpoints, monkeypatch):
     async def scenario():
         client, server_provider = endpoints
         counts = [0, 0]
+        security_calls = []
+        if custom_security:
+            original_security = client.security
+
+            def security(connection):
+                security_calls.append(connection)
+                if custom_security == "reject":
+                    from quantumx.errors import AuthenticationError
+
+                    raise AuthenticationError("Configured provider policy rejected peer")
+                return original_security(connection)
+
+            monkeypatch.setattr(client, "security", security)
         for index, provider in enumerate((client, server_provider)):
             original = provider.verify
 
@@ -130,12 +144,21 @@ def test_actual_tls_verifies_peer_once_per_endpoint(endpoints, monkeypatch):
             monkeypatch.setattr(provider, "verify", verify)
         listener = await Server(server_provider, echo_handler, Limits()).start()
         try:
+            if custom_security == "reject":
+                from quantumx.errors import AuthenticationError
+
+                with pytest.raises(AuthenticationError):
+                    await connect("127.0.0.1", listener.port, client, Limits())
+                assert len(security_calls) == 1
+                return
             session = await connect("127.0.0.1", listener.port, client, Limits())
             await session.send(b"real TLS")
             assert await session.receive() == b"real TLS"
-            assert counts == [1, 1]
+            assert counts == [2 if custom_security else 1, 1]
+            assert len(security_calls) == int(custom_security)
             client.security(session._transport._tls)
-            assert counts == [2, 1]  # Standalone metadata access still authenticates.
+            assert counts == [3 if custom_security else 2, 1]
+            # Standalone metadata access still authenticates, including custom policy hooks.
             await session.close()
         finally:
             await listener.close()

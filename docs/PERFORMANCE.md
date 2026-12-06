@@ -38,7 +38,8 @@ processes are required for enforceable execution/memory isolation.
 `TLSProvider.authenticate()` returns peer identity and negotiated properties after
 one full verification of that connection. No reusable authentication-proof cache is
 introduced. Standalone `security()` still verifies. Custom providers implementing the
-original interface remain supported. Live authority checks, post-readiness checks,
+original interface remain supported, and overridden `security()` policy hooks retain
+the original validation path rather than being bypassed for the optimization. Live authority checks, post-readiness checks,
 certificate expiration and monotonic leases remain enforced; lease age starts before
 storage work, never at completion. Checks protecting distinct freshness boundaries
 are intentionally retained.

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-06",
+  "scope": "Local checks; not hosted CI or external review",
+  "tests": [
+    {
+      "python": "3.12.16",
+      "tests": "319",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "12.472"
+    },
+    {
+      "python": "3.13.5",
+      "tests": "319",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "12.558"
+    },
+    {
+      "python": "3.14.10",
+      "tests": "319",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "12.389"
+    }
+  ],
+  "runtime_source_sha256": {
+    "quantumx/__init__.py": "ebc3743cc172e4e8be08127d65db95e076e0179dad9e3d2299ca4188a27d9697",
+    "quantumx/admission.py": "07be95df0747bd66c8d6fad59d1ef7fa77db0a48da52b6a90128a6f8b32aef59",
+    "quantumx/checkpoint.py": "33c18b583e5d2a3829083e38083839912203a0a263c551dffcf817a6e5665b93",
+    "quantumx/core.py": "9969038bfff1b20ac7c976c7af3912de61085d2938fc56e199626675043e2a92",
+    "quantumx/engine.py": "1943c0b071edc6e0c056f466446715672f09d7d251492ed185d280c47afdc094",
+    "quantumx/errors.py": "4a635b7a9eb1fb72b3288d7489740be638a0919e0284d4a875cc4a3bbe1b87a5",
+    "quantumx/files.py": "12eda6ba3427cbecd820ccda7c6535a883738587c30885eab4ee4ea1c676fe5d",
+    "quantumx/framing.py": "3d64aa020879105fdcd8e681f1976313284d9b5ef2b0a0c0917e06e19fd5d798",
+    "quantumx/identity.py": "c139b7c2ea69990f6aa3f2735a7c596c4540c443dc759d14b765bb2dbbdc2612",
+    "quantumx/infrastructure.py": "917ddc454b45fec9ed424f4a2cc4748fb5e48bbcd69e766bcf21a2b1a85b6f15",
+    "quantumx/keystore.py": "6034990898b6ee1c1a706f8fe46ebd12676f283a2e7695fbe4ec3d27b54c1151",
+    "quantumx/messages.py": "970cdb92579d7a8092edcb7244b3b74f62c4754dd255a9b02ea67212dcccce44",
+    "quantumx/network.py": "29553572216d6af5e2330b754d8a2e8504aefe5260cedfdd7bf9d93eb1368474",
+    "quantumx/policy.py": "44eb8ce60b9135c1d712ecfb70453541d2b80c90df343aa9ce2720f5a406aaa4",
+    "quantumx/provider.py": "99ea5d1db7a02b4c501e1e955e824a97987ab1d13128b0d7abb74885cc5c046c",
+    "quantumx/release.py": "2665c0d666b79cedc4ee6e5d5211665ed17429efadf7e8baf1affcdeaf26bd70",
+    "quantumx/replay.py": "8e411242b67a7d998802fd58f04950ebae49589925adaeff75806a2129f9dc99",
+    "quantumx/revocation.py": "f40dd4ad94f5d93436b3dde56116072d459feced7fb5853e1c978dd46d29f657",
+    "quantumx/sdk.py": "3c3ca6065093e0ace1290657e820a92d17d04f66431745eac51392fe5a89a224",
+    "quantumx/signatures.py": "a96a709bf20a26146684be611930878815d4db8764e61893e7a940204e05a677",
+    "quantumx/telemetry.py": "d1a23a0b6bd993cd2f42fe94b430c958861f6c52b20fbb1532319c4f8f5f1c9f",
+    "quantumx/transport.py": "66ceee09a8e03b00f9c300e0f64fb88390b0777e263cb09370d2a7336bcfc449",
+    "quantumx/workers.py": "1c20b1db9e3629ca7c14a7897c9d36f8e922cf95ad5705eb4a54885d95215204"
+  },
+  "formal_source_sha256": {
+    "formal/Session.cfg": "7552da6a1ba8a611499e37632f07bb50e077092e6026d63220e00618edd54012",
+    "formal/Session.tla": "b04e8ab76a25f738ad3ca83c048ffebc2fb8a26500259793dcf416c5d4e151e6",
+    "formal/Workers.cfg": "6d473c43f1a6cd63c3e993927fa80af831565dfa49ffbbd31fc20dbb8e6e91de",
+    "formal/Workers.tla": "f341005ad112b52ca931fb808c93354a2acdf703b291e9493025307a406ff3c1"
+  },
+  "checks": [
+    "ruff check and format",
+    "bandit",
+    "mypy library/examples/SDK usage",
+    "Go vet and gofmt",
+    "actionlint",
+    "pip-audit locked runtime/dev/fuzz dependencies",
+    "gitleaks redacted directory scan",
+    "wheel/sdist build and wheel isolation",
+    "Atheris 1000000 seeded parser executions",
+    "30-second connection churn",
+    "60-second echo/flood soak",
+    "TLC positive models and required mutation counterexamples"
+  ],
+  "limitations": [
+    "Finite model abstraction; no TLS or implementation proof",
+    "Shared-host benchmark; no production throughput guarantee",
+    "No successful hosted CI run claimed",
+    "Experimental; Linux/procfs credential backend"
+  ]
+}

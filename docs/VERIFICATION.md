@@ -74,7 +74,7 @@ descriptions in historical verification reports.
 
 ## Local performance/model follow-up results (2026-12-06)
 
-- 317 tests passed on each of Python 3.12.16, 3.13.5 and 3.14.10; no skipped cases.
+- 319 tests passed on each of Python 3.12.16, 3.13.5 and 3.14.10; no skipped cases.
   The suite retains NIST/provider KATs, independent Go hybrid TLS/signature tests,
   negative policy tests, real encrypted TCP, installed examples and parser properties.
 - Ruff check/format, Bandit, mypy (library/examples/SDK usage), Go vet/gofmt and
