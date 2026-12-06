@@ -3,6 +3,7 @@
 import asyncio
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from time import monotonic
@@ -18,6 +19,7 @@ from .errors import (
     TransportError,
 )
 from .identity import PeerIdentity
+from .policy import NegotiatedSecurity
 from .provider import CryptographicProvider, Role
 from .telemetry import DEFAULT_TELEMETRY, Event, SecurityTelemetry
 from .workers import run_blocking
@@ -100,6 +102,8 @@ class SecureTransport(Protocol):
     def state(self) -> State: ...
     @property
     def peer(self) -> PeerIdentity | None: ...
+    @property
+    def security(self) -> NegotiatedSecurity: ...
     async def read_exactly(self, count: int) -> bytes: ...
     async def write(self, data: bytes) -> None: ...
     def abort(self) -> None: ...
@@ -123,7 +127,8 @@ class TLSStream:
         self.limits = limits
         self._tls: SSL.Connection | None = None
         self._validated_until = 0.0
-        self._authority_handle = self._monitor_task = None
+        self._authority_handle: asyncio.TimerHandle | None = None
+        self._monitor_task: asyncio.Task[None] | None = None
         self._credential_expiration = 0.0
         self._refresh_lock = asyncio.Lock()
         self._state = State.NEW
@@ -134,15 +139,17 @@ class TLSStream:
         self._received = self._sent = 0
         self._telemetry = telemetry
         self._io_end, self._abort_event = asyncio.Event(), asyncio.Event()
-        self._close_task = None
-        self._termination_reason = None
+        self._close_task: asyncio.Task[None] | None = None
+        self._termination_reason: str | None = None
         self._peer_notified = False
         self._wire_received = 0
         self._pending_ciphertext: bytes | None = None
         self._interrupted_plaintext = False
-        self._binding = self._security = None
-        self._unsubscribe = self._unsubscribe_credentials = None
-        self._idle_handle = None
+        self._binding: bytes | None = None
+        self._security: NegotiatedSecurity | None = None
+        self._unsubscribe: Callable | None = None
+        self._unsubscribe_credentials: Callable | None = None
+        self._idle_handle: asyncio.TimerHandle | None = None
         writer.transport.set_write_buffer_limits(high=32768, low=8192)
         self._expiry_handle = asyncio.get_running_loop().call_later(limits.max_lifetime, self.abort)
 
@@ -239,8 +246,10 @@ class TLSStream:
         self.abort()
 
     @property
-    def security(self):
+    def security(self) -> NegotiatedSecurity:
         self._live()
+        if self._security is None:
+            raise StateError("Negotiated security properties are unavailable")
         return self._security
 
     def channel_binding(self) -> bytes:
@@ -265,7 +274,7 @@ class TLSStream:
 
     def _live(self):
         try:
-            if self._state is not State.ESTABLISHED or self._tls is None:
+            if self._state is not State.ESTABLISHED or self._tls is None or self._peer is None:
                 raise StateError("An authenticated established connection is required")
             if monotonic() - self._start >= self.limits.max_lifetime:
                 raise ResourceLimitError("Connection lifetime exhausted")
@@ -581,7 +590,8 @@ class TLSStream:
         self._peer = None
         self._tls = None
         self._pending_ciphertext = None
-        self._binding = self._security = None
+        self._binding = None
+        self._security = None
         self._detach_subscriptions()
         if self._idle_handle:
             self._idle_handle.cancel()

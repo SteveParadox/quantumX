@@ -132,3 +132,10 @@ through async scopes; `serve` owns listener startup and administrative shutdown.
 `quantumx.infrastructure` exposes advanced custody, replay, state, telemetry and
 deployment adapters explicitly. No cryptographic protocol or framing is duplicated.
 See [the SDK contract](docs/SDK.md) for compatibility, deadlines and ownership.
+
+SDK 0.6.1 serializes provider refresh and provider capture by new connects. Failed
+replacement blocks future connects pending explicit recovery; existing sessions keep
+their independently owned TLS state and require authority revocation when retired keys
+must be invalidated. Server shutdown retains its final snapshot through
+`shutdown_result`. See [R6 review](docs/R6_REVIEW.md) for these boundaries and type-check
+coverage; the cryptographic transport and wire format are unchanged.

@@ -1,9 +1,5 @@
 """Bounded encrypted local key custody. File ownership is the administrative boundary."""
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
 import json
 import os
 import re
@@ -15,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
+from types import ModuleType
 from typing import Protocol
 
 from cryptography import x509
@@ -27,6 +24,12 @@ from .files import atomic_private_write, strict_object
 from .identity import ENCRYPTED_PRIVATE_KEY_HEADER, PEMKeyStore, validate_dns_name
 from .revocation import Revocations
 from .signatures import MLDSA65, SignatureContext
+
+fcntl: ModuleType | None
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 class KeyPurpose(StrEnum):
@@ -128,6 +131,8 @@ class EncryptedKeyVault:
 
     @contextmanager
     def _locked(self):
+        if fcntl is None:
+            raise ConfigurationError("Filesystem locking is unavailable")
         if not self._thread_lock.acquire(timeout=0.2):
             raise ResourceLimitError("Vault thread lock deadline exhausted")
         try:

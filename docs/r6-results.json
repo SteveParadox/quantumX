@@ -1,0 +1,225 @@
+{
+  "base": "5da01220eebbb0d54ec25cd99671181abfce560d",
+  "date": "2026-12-06",
+  "version": "0.6.1",
+  "verification": "local; hosted CI success not established",
+  "tests": {
+    "312": {
+      "tests": "297",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "10.198"
+    },
+    "313": {
+      "tests": "297",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "10.112"
+    },
+    "314": {
+      "tests": "297",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "9.962"
+    }
+  },
+  "python_versions": [
+    "3.12.16",
+    "3.13.5",
+    "3.14.10"
+  ],
+  "dependencies": {
+    "pyOpenSSL": "26.5.1",
+    "cryptography": "51.0.1",
+    "mypy": "2.4.1"
+  },
+  "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+  "new_development_dependencies": {
+    "ast-serialize": "0.13.1",
+    "librt": "0.17.0",
+    "mypy": "2.4.1",
+    "mypy-extensions": "1.2.0",
+    "pathspec": "1.1.1"
+  },
+  "source_files": [
+    {
+      "sha256": "ebc3743cc172e4e8be08127d65db95e076e0179dad9e3d2299ca4188a27d9697",
+      "path": "quantumx/__init__.py"
+    },
+    {
+      "sha256": "07be95df0747bd66c8d6fad59d1ef7fa77db0a48da52b6a90128a6f8b32aef59",
+      "path": "quantumx/admission.py"
+    },
+    {
+      "sha256": "33c18b583e5d2a3829083e38083839912203a0a263c551dffcf817a6e5665b93",
+      "path": "quantumx/checkpoint.py"
+    },
+    {
+      "sha256": "9969038bfff1b20ac7c976c7af3912de61085d2938fc56e199626675043e2a92",
+      "path": "quantumx/core.py"
+    },
+    {
+      "sha256": "1943c0b071edc6e0c056f466446715672f09d7d251492ed185d280c47afdc094",
+      "path": "quantumx/engine.py"
+    },
+    {
+      "sha256": "4a635b7a9eb1fb72b3288d7489740be638a0919e0284d4a875cc4a3bbe1b87a5",
+      "path": "quantumx/errors.py"
+    },
+    {
+      "sha256": "12eda6ba3427cbecd820ccda7c6535a883738587c30885eab4ee4ea1c676fe5d",
+      "path": "quantumx/files.py"
+    },
+    {
+      "sha256": "3d64aa020879105fdcd8e681f1976313284d9b5ef2b0a0c0917e06e19fd5d798",
+      "path": "quantumx/framing.py"
+    },
+    {
+      "sha256": "c139b7c2ea69990f6aa3f2735a7c596c4540c443dc759d14b765bb2dbbdc2612",
+      "path": "quantumx/identity.py"
+    },
+    {
+      "sha256": "917ddc454b45fec9ed424f4a2cc4748fb5e48bbcd69e766bcf21a2b1a85b6f15",
+      "path": "quantumx/infrastructure.py"
+    },
+    {
+      "sha256": "6034990898b6ee1c1a706f8fe46ebd12676f283a2e7695fbe4ec3d27b54c1151",
+      "path": "quantumx/keystore.py"
+    },
+    {
+      "sha256": "970cdb92579d7a8092edcb7244b3b74f62c4754dd255a9b02ea67212dcccce44",
+      "path": "quantumx/messages.py"
+    },
+    {
+      "sha256": "29553572216d6af5e2330b754d8a2e8504aefe5260cedfdd7bf9d93eb1368474",
+      "path": "quantumx/network.py"
+    },
+    {
+      "sha256": "44eb8ce60b9135c1d712ecfb70453541d2b80c90df343aa9ce2720f5a406aaa4",
+      "path": "quantumx/policy.py"
+    },
+    {
+      "sha256": "0d8a8b6d92aa38776b726abc7304477c26784584a2935f535691fa8069620f75",
+      "path": "quantumx/provider.py"
+    },
+    {
+      "sha256": "2665c0d666b79cedc4ee6e5d5211665ed17429efadf7e8baf1affcdeaf26bd70",
+      "path": "quantumx/release.py"
+    },
+    {
+      "sha256": "8e411242b67a7d998802fd58f04950ebae49589925adaeff75806a2129f9dc99",
+      "path": "quantumx/replay.py"
+    },
+    {
+      "sha256": "f40dd4ad94f5d93436b3dde56116072d459feced7fb5853e1c978dd46d29f657",
+      "path": "quantumx/revocation.py"
+    },
+    {
+      "sha256": "f7dcfd669e506c55fec2c13fd7c8d1674c3fe9ab006d965786a95ee1c38dede8",
+      "path": "quantumx/sdk.py"
+    },
+    {
+      "sha256": "a96a709bf20a26146684be611930878815d4db8764e61893e7a940204e05a677",
+      "path": "quantumx/signatures.py"
+    },
+    {
+      "sha256": "d1a23a0b6bd993cd2f42fe94b430c958861f6c52b20fbb1532319c4f8f5f1c9f",
+      "path": "quantumx/telemetry.py"
+    },
+    {
+      "sha256": "7b562c27168696fe554b29fe0215efe6797ba9b130f9157c6b2dcf71adff2cef",
+      "path": "quantumx/transport.py"
+    },
+    {
+      "sha256": "73fff2ca4837da220a8862c88940b1c59e2ecad78822ed61a973057bc0b07444",
+      "path": "quantumx/workers.py"
+    },
+    {
+      "sha256": "e7b24629c46058f5f90bd00fa5f8304808d76ffaae4e2f6d1d8aec4f1a6d45e1",
+      "path": "pyproject.toml"
+    },
+    {
+      "sha256": "4e3c28c4edccac3e3bd212bdba751ba66c3e0a2a29ca5f5f0a4f530361154599",
+      "path": "uv.lock"
+    },
+    {
+      "sha256": "5ddf77631516e6dc2f15c40a15ed1b73aaabaae4e474a7fc21b09003434c5ec9",
+      "path": "tests/test_sdk_followup.py"
+    },
+    {
+      "sha256": "8223357351e6d2ac4ae8f8fc1ff94efbfcabaebee4b1f35d1156635c5ae27c67",
+      "path": "tests/test_typing.py"
+    },
+    {
+      "sha256": "46c902366ef42f88b5725b0817657ef76b227f1ca8ba0d2c94ef8f11d15e3867",
+      "path": "tests/typing/sdk_usage.py"
+    },
+    {
+      "sha256": "7db62c59d10717aa226c9cd1813b06b281f939e3258fe008cce2e670c1109b4f",
+      "path": "tests/typing/sdk_invalid.py"
+    },
+    {
+      "sha256": "51636252879927ae8b4146451e74033129556e5cc3dac30cde56546d98d0f46c",
+      "path": "tests/fixtures/core-api-v1.json"
+    },
+    {
+      "sha256": "9cd14ac264d738ae396322dc1fc516ddbfa16f42d2b37684d60b6b0571e3b4c1",
+      "path": ".github/workflows/security.yml"
+    }
+  ],
+  "followup_cases": [
+    "test_r6_001_failure_between_exit_check_and_close_is_not_success",
+    "test_r6_002_explicit_refresh_rotates_new_sessions_and_preserves_owned_sessions",
+    "test_r6_002_failed_refresh_blocks_new_connections_until_explicit_recovery",
+    "test_r6_003_reopen_nondefault_authority_capacity_and_reject_mismatch",
+    "test_r6_004_serve_exposes_final_shutdown_snapshot",
+    "test_r6_004_incomplete_handler_cleanup_remains_observable",
+    "test_r6_002_cancelled_refresh_cannot_restore_cached_provider",
+    "test_r6_002_connect_waits_for_in_progress_refresh",
+    "test_r6_003_invalid_authority_capacity_fails_before_open[True]",
+    "test_r6_003_invalid_authority_capacity_fails_before_open[0]",
+    "test_r6_003_invalid_authority_capacity_fails_before_open[65537]",
+    "test_r6_003_invalid_authority_capacity_fails_before_open[2]",
+    "test_entire_runtime_and_strict_sdk_consumer_typecheck"
+  ],
+  "typing": {
+    "runtime_modules": 23,
+    "check_untyped_bodies": true,
+    "strict_rules": [
+      "quantumx.sdk",
+      "tests.typing.sdk_usage",
+      "tests.typing.sdk_invalid"
+    ],
+    "expected_negative_argument_errors": 3,
+    "full_strict_implementation_coverage": false,
+    "error_ignores_or_file_exclusions": false
+  },
+  "fuzz_inputs": 1000000,
+  "churn": {
+    "seconds": 30.01,
+    "completed_connections": 2940,
+    "peak_owned_connections": 4,
+    "configured_connection_cap": 8,
+    "peak_sampled_asyncio_tasks": 34,
+    "baseline_fds": 7,
+    "final_fds": 7,
+    "remaining_owned": 0,
+    "remaining_connection_tasks": 0,
+    "peak_process_rss_kib": 46600,
+    "scope": "isolated Linux loopback, four concurrent fresh hybrid TLS sessions; no production capacity claim"
+  },
+  "checks": [
+    "ruff",
+    "ruff format",
+    "bandit",
+    "mypy runtime / SDK / positive and negative consumer",
+    "go vet",
+    "gofmt",
+    "actionlint",
+    "gitleaks",
+    "pip-audit pinned runtime/dev/fuzz"
+  ]
+}

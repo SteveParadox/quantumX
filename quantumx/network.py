@@ -40,8 +40,12 @@ DEFAULT_RETRY = RetryPolicy()
 
 
 async def connect_with_retry(
-    host, port, provider, limits=DEFAULT_LIMITS, retry: RetryPolicy = DEFAULT_RETRY
-):
+    host: str,
+    port: int,
+    provider: CryptographicProvider,
+    limits: Limits = DEFAULT_LIMITS,
+    retry: RetryPolicy = DEFAULT_RETRY,
+) -> Session:
     async with asyncio.timeout(retry.deadline):
         for attempt in range(retry.attempts):
             try:
@@ -134,10 +138,10 @@ class Server:
         self._startup_done.set()
         self._admission = Admission(admission)
         self._handshaking = 0
-        self._identities = {}
+        self._identities: dict[str, int] = {}
         self._accepted = self._rejected = 0
         self._connections: set[AcceptedConnection] = set()
-        self._close_task = None
+        self._close_task: asyncio.Task[ShutdownResult] | None = None
         self._unresponsive: set[asyncio.Task] = set()
         self._telemetry = telemetry
         budget = limits.close_timeout if shutdown_timeout is None else shutdown_timeout
@@ -163,6 +167,14 @@ class Server:
     @property
     def active_connections(self) -> int:
         return len(self._connections)
+
+    @property
+    def shutdown_result(self) -> ShutdownResult | None:
+        """Final shared shutdown snapshot, including after a cancelled close waiter."""
+        task = self._close_task
+        if task is None or not task.done() or task.cancelled() or task.exception() is not None:
+            return None
+        return task.result()
 
     @property
     def port(self) -> int:
@@ -296,7 +308,10 @@ class Server:
             established = True
             self._handshaking -= 1
             owned.handshaking = False
-            name = stream.peer.name
+            peer = stream.peer
+            if peer is None:
+                raise ConfigurationError("Established transport has no authenticated peer")
+            name = peer.name
             if self._identities.get(name, 0) >= self._admission.policy.max_per_identity:
                 raise ResourceLimitError("Identity connection quota exhausted")
             self._identities[name] = self._identities.get(name, 0) + 1
@@ -319,7 +334,7 @@ class Server:
         finally:
             self._release(owned)
 
-    async def close(self):
+    async def close(self) -> ShutdownResult:
         if self._close_task is None:
             self._closing = True
             if self._server is not None:

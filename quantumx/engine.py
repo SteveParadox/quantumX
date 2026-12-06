@@ -14,6 +14,7 @@ from .errors import (
 )
 from .framing import HEADER, Kind, encode_frame, parse_header
 from .identity import PeerIdentity
+from .policy import NegotiatedSecurity
 from .transport import SecureTransport, State
 
 Handler = Callable[[PeerIdentity, bytes], Awaitable[None]]
@@ -28,7 +29,7 @@ class Session:
         self._transport = transport
         self._send_sequence = self._recv_sequence = 0
         self._send_lock, self._recv_lock = asyncio.Lock(), asyncio.Lock()
-        self._close_task = None
+        self._close_task: asyncio.Task[None] | None = None
         self._closing = False
         self._pending = 0
         self._partial_frame = False
@@ -48,7 +49,7 @@ class Session:
             self._pending -= 1
 
     @property
-    def security(self):
+    def security(self) -> NegotiatedSecurity:
         self._check()
         return self._transport.security
 
@@ -96,7 +97,7 @@ class Session:
         async with self._operation(self._send_lock, self._transport.limits.write_timeout):
             await self._write_frame(kind, payload)
 
-    async def send(self, payload: bytes):
+    async def send(self, payload: bytes) -> None:
         self._check()  # Reject after close initiation, before writer-lock wait.
         await self._send(Kind.DATA, payload)
 
@@ -147,7 +148,10 @@ class Session:
                 self._check()
                 async with asyncio.timeout(self._transport.limits.handler_timeout):
                     try:
-                        await handler(self.peer, payload)
+                        peer = self.peer
+                        if peer is None:
+                            raise StateError("Authenticated peer is unavailable")
+                        await handler(peer, payload)
                     except (TimeoutError, asyncio.CancelledError):
                         raise
                     except Exception as error:
@@ -158,7 +162,7 @@ class Session:
                 self._operation_failed(error)
                 raise
 
-    async def run(self, handler: Handler):
+    async def run(self, handler: Handler) -> None:
         while await self.dispatch_once(handler):
             pass
 
@@ -176,11 +180,11 @@ class Session:
             return  # Expected rejection of operations invalidated by graceful close.
         self._transport.abort()
 
-    def abort(self):
+    def abort(self) -> None:
         self._closing = True
         self._transport.abort()
 
-    async def close(self):
+    async def close(self) -> None:
         await self._join_close(send_marker=True)
 
     async def _join_close(self, *, send_marker):
@@ -202,7 +206,7 @@ class Session:
         except asyncio.CancelledError as error:
             # Preserve the exact standard cancellation type so outer asyncio
             # deadline contexts can still translate their own expiry correctly.
-            error._qx_close_waiter = True
+            error.__dict__["_qx_close_waiter"] = True
             raise
 
     def _close_done(self, task):

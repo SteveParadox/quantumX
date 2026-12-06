@@ -4,10 +4,6 @@ The checkpoint is an independent trust assumption, not a hardware monotonic coun
 Restoring both files to an earlier matching snapshot cannot be detected by this backend.
 """
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
 import json
 import os
 import re
@@ -18,11 +14,18 @@ import sys
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+from types import ModuleType
 from typing import Protocol
 from urllib.parse import quote
 
 from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
 from .files import atomic_private_write, credential_file, strict_object
+
+fcntl: ModuleType | None
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 def private_directory(path):
@@ -64,6 +67,8 @@ class FileCheckpoint:
 
     @contextmanager
     def _locked(self):
+        if fcntl is None:
+            raise ConfigurationError("Filesystem locking is unavailable")
         fd = os.open(
             str(self.path) + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600
         )
@@ -173,6 +178,8 @@ class ProtectedState:
 
     @contextmanager
     def _locked(self, write):
+        if fcntl is None:
+            raise ConfigurationError("Filesystem locking is unavailable")
         fd = os.open(
             str(self.path) + ".access",
             os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,

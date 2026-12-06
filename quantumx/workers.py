@@ -4,19 +4,22 @@ import asyncio
 import math
 import threading
 from collections.abc import Callable
+from typing import TypeVar
 
 from .errors import AuthenticationError, ConfigurationError, QuantumXError, ResourceLimitError
+
+T = TypeVar("T")
 
 _CAPACITY = threading.BoundedSemaphore(16)
 
 
-async def run_blocking(operation: Callable, *, budget: float):
+async def run_blocking(operation: Callable[[], T], *, budget: float) -> T:
     if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 3600:
         raise ConfigurationError("Invalid security worker deadline")
     if not _CAPACITY.acquire(blocking=False):
         raise ResourceLimitError("Security worker capacity exhausted")
     loop = asyncio.get_running_loop()
-    result = loop.create_future()
+    result: asyncio.Future[T] = loop.create_future()
     result.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
 
     def deliver(value, error):
@@ -27,7 +30,8 @@ async def run_blocking(operation: Callable, *, budget: float):
                 result.set_exception(error)
 
     def work():
-        value = error = None
+        value: T | None = None
+        error: BaseException | None = None
         try:
             value = operation()
         except QuantumXError as caught:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantumx"
-version = "0.6.0"
+version = "0.6.1"
 description = "Developer-first post-quantum security SDK and infrastructure toolkit"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -16,7 +16,14 @@ Documentation = "https://github.com/SteveParadox/quantumX/blob/main/docs/SDK.md"
 Security = "https://github.com/SteveParadox/quantumX/blob/main/SECURITY.md"
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "hypothesis==6.170.28", "ruff==0.17.6", "bandit==1.9.4", "pip-audit==2.10.1"]
+dev = [
+    "pytest==9.2.0",
+    "hypothesis==6.170.28",
+    "ruff==0.17.6",
+    "bandit==1.9.4",
+    "pip-audit==2.10.1",
+    "mypy==2.4.1",
+]
 fuzz = ["atheris==3.1.0; sys_platform == 'linux' and python_version == '3.12'"]
 
 [tool.setuptools.packages.find]
@@ -36,3 +43,26 @@ select = ["E", "F", "I", "B", "ASYNC"]
 
 [tool.setuptools.package-data]
 quantumx = ["py.typed"]
+
+[tool.mypy]
+files = ["quantumx"]
+python_version = "3.12"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+show_error_codes = true
+strict_bytes = true
+
+[[tool.mypy.overrides]]
+module = ["quantumx.sdk", "tests.typing.sdk_usage", "tests.typing.sdk_invalid"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+disallow_any_generics = true
+disallow_subclassing_any = true
+warn_return_any = true
+implicit_reexport = false
+strict_equality = true
+extra_checks = true

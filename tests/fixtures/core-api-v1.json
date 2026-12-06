@@ -62,7 +62,8 @@
     ],
     "RevocationFiles": [
       "database",
-      "checkpoint"
+      "checkpoint",
+      "capacity"
     ]
   }
 }

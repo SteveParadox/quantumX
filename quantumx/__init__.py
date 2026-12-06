@@ -1,6 +1,6 @@
 """Developer-first post-quantum security SDK. Security assurance remains experimental."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 from .checkpoint import Checkpoint, FileCheckpoint
 from .engine import Session

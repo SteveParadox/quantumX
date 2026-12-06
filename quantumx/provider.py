@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
 from OpenSSL import SSL, crypto
@@ -142,7 +142,7 @@ class TLSProvider:
             raise ConfigurationError("Cannot configure the TLS provider") from None
 
     @classmethod
-    async def create_async(cls, *, budget=10, **configuration):
+    async def create_async(cls, *, budget: float = 10, **configuration: Any) -> Self:
         from .workers import run_blocking
 
         return await run_blocking(lambda: cls(**configuration), budget=budget)
@@ -220,12 +220,15 @@ class TLSProvider:
 
     def security(self, connection: SSL.Connection) -> NegotiatedSecurity:
         self.verify(connection)
+        group, cipher = connection.get_group_name(), connection.get_cipher_name()
+        if group is None or cipher is None:
+            raise AuthenticationError("Negotiated TLS parameters are unavailable")
         return NegotiatedSecurity(
             self.policy.version,
             self.policy.revision,
             self.policy.authentication.value,
             connection.get_protocol_version_name(),
-            connection.get_group_name(),
-            connection.get_cipher_name(),
+            group,
+            cipher,
             self.capabilities.backend,
         )
