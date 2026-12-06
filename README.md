@@ -5,6 +5,10 @@
 Embed authenticated encrypted communication in services using a supported core API,
 then add explicit custody, revocation, replay and deployment controls as needed.
 Start with the [SDK guide and API contract](docs/SDK.md).
+For a runnable service pair, use the [Linux quickstart](docs/QUICKSTART.md).
+[Experimental release preparation](docs/EXPERIMENTAL_RELEASE.md),
+[compatibility policy](docs/COMPATIBILITY.md), [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
+and [reproducible benchmarks](docs/BENCHMARKS.md) define the next integration steps.
 `quantumx.core` provides the Core API v1 stability contract for the 0.6.x patch line;
 `quantumx.infrastructure` exposes explicit advanced integration tools.
 

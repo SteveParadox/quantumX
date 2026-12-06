@@ -30,10 +30,11 @@ jobs:
       - run: uv lock --check
       - run: uv sync --frozen --extra dev
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/security.yml
-      - run: uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz
-      - run: uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz
-      - run: uv run --frozen --extra dev bandit -r quantumx demo.py tools -q
+      - run: uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz examples
+      - run: uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz examples
+      - run: uv run --frozen --extra dev bandit -r quantumx demo.py tools examples -q
       - run: uv run --frozen --extra dev mypy
+      - run: uv run --frozen --extra dev mypy examples
       - run: uv run --frozen --extra dev mypy tests/typing/sdk_usage.py
       - run: go vet tests/interop_peer.go
       - run: go vet tests/signature_peer.go
@@ -49,10 +50,14 @@ jobs:
           import pathlib, tarfile, zipfile
           for path in pathlib.Path("dist").glob("*.whl"):
               with zipfile.ZipFile(path) as archive:
-                  assert not any(n.startswith(("research/", "tests/")) for n in archive.namelist())
+                  assert not any(n.startswith(("research/", "tests/", "examples/")) for n in archive.namelist())
+                  assert "quantumx/py.typed" in archive.namelist()
           for path in pathlib.Path("dist").glob("*.tar.gz"):
               with tarfile.open(path) as archive:
-                  assert not any("/research/" in n or "/tests/" in n for n in archive.getnames())
+                  names = archive.getnames()
+                  assert not any("/research/" in n or "/tests/" in n for n in names)
+                  for suffix in ("/demo.py", "/uv.lock", "/examples/receipt_service.py", "/examples/lab.py"):
+                      assert any(n.endswith(suffix) for n in names)
           PY
       - name: Redacted secret scan
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact --no-banner .
