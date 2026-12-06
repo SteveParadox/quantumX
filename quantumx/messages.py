@@ -22,8 +22,8 @@ class MessagePolicy:
     max_body: int = 60000
 
     def __post_init__(self):
-        for value in (self.tenant, self.audience):
-            if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9._/-]{1,64}", value):
+        for scope in (self.tenant, self.audience):
+            if not isinstance(scope, str) or not re.fullmatch(r"[a-zA-Z0-9._/-]{1,64}", scope):
                 raise ConfigurationError("Invalid application scope")
         for value, maximum in (
             (self.max_age, 3600),

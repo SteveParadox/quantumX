@@ -3,8 +3,10 @@
 import re
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from .checkpoint import Checkpoint
 from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
 from .telemetry import DEFAULT_TELEMETRY, Event
 
@@ -81,12 +83,19 @@ class PersistentRevocations:
 
     durable = True
 
-    def __init__(self, path, checkpoint, *, capacity=1024, create=False):
+    def __init__(
+        self,
+        path: Path | str,
+        checkpoint: Checkpoint,
+        *,
+        capacity: int = 1024,
+        create: bool = False,
+    ) -> None:
         from .checkpoint import ProtectedState
 
         self._notifications = Revocations(capacity)
         self._state = ProtectedState(
-            path,
+            Path(path),
             checkpoint,
             {"schema": "quantumx-revocations/1", "capacity": capacity},
             create=create,

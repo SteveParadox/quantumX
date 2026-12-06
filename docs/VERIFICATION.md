@@ -1,6 +1,7 @@
 # Verification index
 
-Current package:0.6.0, v3 protocol, Core API v1. SDK evidence is recorded in
+Current package:0.6.1, v3 protocol, Core API v1. SDK follow-up evidence is recorded in
+[R6 review](R6_REVIEW.md); the original SDK baseline is in
 [SDK verification](SDK_VERIFICATION.md). The preceding PR5 shutdown/telemetry/documentation
 corrections and exact local results are in [PR5 review](PR5_REVIEW.md) and its
 machine-readable [case/source report](pr5-review-results.json). Do not treat an earlier
@@ -15,6 +16,8 @@ uv sync --frozen --extra dev
 uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz
 uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz
 uv run --frozen --extra dev bandit -r quantumx demo.py tools -q
+uv run --frozen --extra dev mypy
+uv run --frozen --extra dev mypy tests/typing/sdk_usage.py
 uv run --frozen --extra dev pytest -q --junitxml=test-results.xml
 uv run --frozen --extra dev --extra fuzz python fuzz/parsers.py -runs=1000000 -max_len=66200 -rss_limit_mb=512 -seed=1
 uv run --frozen --extra dev python -m tests.post_churn

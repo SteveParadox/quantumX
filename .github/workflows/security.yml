@@ -33,6 +33,8 @@ jobs:
       - run: uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz
       - run: uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz
       - run: uv run --frozen --extra dev bandit -r quantumx demo.py tools -q
+      - run: uv run --frozen --extra dev mypy
+      - run: uv run --frozen --extra dev mypy tests/typing/sdk_usage.py
       - run: go vet tests/interop_peer.go
       - run: go vet tests/signature_peer.go
       - run: test -z "$(gofmt -l tests/interop_peer.go tests/signature_peer.go)"

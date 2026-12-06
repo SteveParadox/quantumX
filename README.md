@@ -11,7 +11,7 @@ Start with the [SDK guide and API contract](docs/SDK.md).
 **Experimental. Independent cryptographic review and broader validation are required.
 No formal verification, FIPS validation or production certification is claimed.**
 
-Package 0.6.0 adds Core API v1 and managed client/server scopes over the v3 foundation: TLS 1.3 with actual
+Package 0.6.1 provides Core API v1 and managed client/server scopes over the v3 foundation: TLS 1.3 with actual
 X25519MLKEM768 establishment, AES-256-GCM records, mutual verified X.509 identities,
 independently configured DNS SANs and SPKI pins. The default authentication policy
 requires ML-DSA-65 endpoint keys and an ML-DSA-65 verified certificate chain.
@@ -41,7 +41,8 @@ flowchart TD
 
 OpenSSL owns cryptographic protocol operations; application framing, admission and durable replay are separate boundaries. Strict PQ authentication trades interoperability for explicit algorithm assurance. Local SQLite reservations are not distributed exactly-once delivery.
 
-**Recorded evidence:** [SDK checks](docs/SDK_VERIFICATION.md) and the preceding
+**Recorded evidence:** [SDK follow-up checks](docs/R6_REVIEW.md),
+[SDK baseline](docs/SDK_VERIFICATION.md) and the preceding
 [security checks](docs/PR5_REVIEW.md) cover actual crypto,
 independent interoperability, concurrent shutdown, blocked log sinks, parser fuzzing
 and bounded churn. [Historical reports](docs/VERIFICATION.md#historical-evidence) are

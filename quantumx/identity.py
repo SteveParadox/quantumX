@@ -48,6 +48,9 @@ class PeerIdentity:
 
 
 class AuthenticationProvider(Protocol):
+    @property
+    def name(self) -> str: ...
+
     def verify(
         self,
         certificate: x509.Certificate,

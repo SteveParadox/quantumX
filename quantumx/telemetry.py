@@ -32,7 +32,9 @@ class _LogDispatcher:
     """One daemon sink worker,64 queued summaries. Never use security-worker slots."""
 
     def __init__(self):
-        self.queue = queue.Queue(maxsize=64)
+        self.queue: queue.Queue[
+            tuple[weakref.ReferenceType[SecurityTelemetry], logging.Logger, dict[str, int]]
+        ] = queue.Queue(maxsize=64)
         self._start_lock = threading.Lock()
         self._thread = None
 

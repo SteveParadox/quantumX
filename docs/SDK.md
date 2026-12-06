@@ -1,6 +1,6 @@
 # Developer SDK and Core API v1
 
-quantumX 0.6.0 is an embeddable Python SDK and infrastructure toolkit. Its security
+quantumX 0.6.1 is an embeddable Python SDK and infrastructure toolkit. Its security
 assurance remains experimental. API compatibility is a separate commitment from
 cryptographic review, FIPS validation or production certification.
 
@@ -31,16 +31,17 @@ accepted unsafe inputs; they are documented even within a patch release.
 | API | Supported behavior |
 | --- | --- |
 | `TLSConfig(credentials, trust_roots, peer, revocations, policy=CryptoPolicy(), crl_bundle=None)` | Frozen validated configuration; default strict ML-DSA-65 authentication; mandatory hybrid TLS |
-| `RevocationFiles(database, checkpoint)` | Descriptor for existing durable authority and independently protected checkpoint; `await open(budget=5)` opens off-loop |
+| `RevocationFiles(database, checkpoint, *, capacity=1024)` | Descriptor for existing durable authority and independently protected checkpoint with its original capacity; `await open(budget=5)` opens off-loop |
 | `ClientConfig(host, port, tls, limits=Limits(), retry=RetryPolicy())` | Frozen endpoint, limits and retry configuration |
 | `ServerConfig(tls, host="127.0.0.1", port=0, limits=Limits(), admission=AdmissionPolicy(), shutdown_timeout=None)` | Frozen listener configuration; port zero chooses an ephemeral port |
 | `Client(config).session()` | Async context manager owning one authenticated session and its cleanup |
+| `await Client(config).refresh(tls=None)` | Reload current credentials or publish explicit replacement TLS configuration for future connections |
 | `await Client(config).connect()` | Returns an authenticated `Session`; caller explicitly owns close/abort |
 | `serve(config, async_handler)` | Async context manager owning listener startup and bounded administrative shutdown; yields `Server` |
 | `Session.send(bytes)`, `receive()`, `dispatch_once(handler)`, `run(handler)` | Bounded ordered messages; receive returns bytes or None for authenticated protocol closure |
 | `Session.close()`, `abort()` | Shared graceful termination or synchronous fail-closed invalidation |
 | `Session.state`, `peer`, `security`, `channel_binding()` | Lifecycle, verified identity, negotiated properties and public RFC 9266 binding; no raw traffic secrets |
-| `Server.port`, `health`, `active_connections`, `await close()` | Listener status and bounded cleanup; close returns `ShutdownResult` |
+| `Server.port`, `health`, `active_connections`, `shutdown_result`, `await close()` | Listener status and bounded cleanup; close returns `ShutdownResult`, retained in `shutdown_result` after context exit |
 
 Message handlers accept `(verified_peer, payload)`; connection handlers accept a
 `Session`. Their type aliases `Handler` and `ConnectionHandler` are exported.
@@ -49,8 +50,9 @@ Core also exports `Limits`, `State`, `Role`, `RetryPolicy`, `ShutdownResult`,
 `KeyStore`, `PEMKeyStore`, `PinnedPeer`, `PeerIdentity`, `spki_pin`, `CryptoPolicy`,
 `AuthenticationMode`, `NegotiatedSecurity` and the error hierarchy. The exact
 supported export set is regression-tested. Inline annotations and `py.typed` are
-shipped for editor support; the entire implementation is not certified by a strict
-type checker. Existing root imports and low-level modules remain available for
+shipped for editor support; all 23 runtime modules undergo mypy checking including unannotated function bodies,
+SDK definitions require annotations, and consumer examples use strict per-module rules.
+Full strict annotation coverage of every implementation function remains incomplete. Existing root imports and low-level modules remain available for
 migration. Private attributes and internal TLS/BIO methods are outside this contract.
 
 ## Minimal authenticated exchange
@@ -175,3 +177,48 @@ API stability does not remove known limitations: provider-initiated KeyUpdate,
 strict-PQ Go certificate interoperability, hardware-backed anti-rollback, distributed
 exactly-once semantics, automatic PKI renewal and post-compromise security remain
 unsupported. See the security findings and threat model before deployment.
+
+## Credential refresh and shutdown observation (0.6.1)
+
+Use `await client.refresh()` to rebuild the provider from current credential paths or
+managed handles. Use `await client.refresh(tls=replacement_tls)` to deliberately
+replace credentials/trust configuration. Replacement configuration must independently
+satisfy the same constructor and provider validation as initial configuration. Refresh
+and provider capture by connects are serialized; subsequent connects wait for
+publication. A connect that already captured its provider can still finish using it.
+Existing sessions are independently owned and are not reauthenticated by refresh.
+Revoke retired credentials through the authoritative revocation system when existing
+sessions must be invalidated. Refresh is not an emergency session-revocation API.
+
+Once a refresh attempt begins under the lock, failure, timeout or cancellation
+discards the cached provider and blocks future connects until an explicit refresh
+succeeds. It never silently reuses old credentials. A timeout before acquiring the
+lock or an invalid argument has not begun replacement and leaves current configuration
+intact. The last successfully published TLSConfig remains `client.config.tls` after
+failure; provide the replacement again to retry it. The overall handshake budget
+includes lock waiting and the authentication budget bounds provider work. File updates
+should follow the trusted-directory, encrypted-key and atomic provisioning contracts.
+
+`RevocationFiles.capacity` is keyword-only and defaults to 1024. Supply the exact
+capacity used during offline provisioning. The durable store verifies its persisted
+policy on open; a mismatch fails rather than recreating state or evicting tombstones.
+
+After a `serve` scope, inspect `listener.shutdown_result` (None until shutdown
+completes) for the immutable final `ShutdownResult`. `result.complete` can be false
+when a handler suppresses cancellation even though its network resources were aborted.
+`listener.health` reports live counters afterward; the final snapshot is not rewritten
+when that handler eventually exits. Cancellation of one shutdown waiter does not cancel
+the cleanup coordinator; the property becomes available when the coordinator completes.
+
+```python
+async with serve(server_config, handler) as listener:
+    await stop_event.wait()
+result = listener.shutdown_result
+if result is not None and not result.complete:
+    # Integrate this bounded status with your service supervisor.
+    pending_handlers = result.pending_handlers
+```
+
+Normal client session exit now requires terminal `State.CLOSED` after awaiting close.
+A concurrent failure cannot be mistaken for successful scope completion. Reciprocal
+closure still does not prove completion of a business transaction.

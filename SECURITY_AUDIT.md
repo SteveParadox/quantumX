@@ -118,3 +118,11 @@ Actual-endpoint SDK regression coverage includes fresh session separation, concu
 configuration reuse, cancellation, identity mismatch, deadlines and failed authority
 startup. See [SDK verification](docs/SDK_VERIFICATION.md). Earlier findings retain
 their documented status; API compatibility is separate from security assurance.
+
+## PR6 SDK follow-up (0.6.1)
+
+[R6 review](docs/R6_REVIEW.md) tracks terminal-state validation, explicit provider
+refresh, nondefault durable authority capacity, retained shutdown results and static
+analysis enforcement. Credential refresh is not session revocation; publication and
+existing-session ownership are documented separately. Full strict implementation-wide
+annotations remain an assurance limitation despite the new all-module checker gate.

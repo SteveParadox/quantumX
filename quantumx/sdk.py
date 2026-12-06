@@ -4,7 +4,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .admission import AdmissionPolicy
@@ -44,16 +44,21 @@ class RevocationFiles:
 
     database: Path | str
     checkpoint: Path | str
+    capacity: int = field(default=1024, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "database", _path(self.database))
         object.__setattr__(self, "checkpoint", _path(self.checkpoint))
+        if type(self.capacity) is not int or not 1 <= self.capacity <= 65536:
+            raise ConfigurationError("Invalid revocation capacity")
 
     async def open(self, *, budget: float = 5) -> PersistentRevocations:
         from .checkpoint import FileCheckpoint
 
         return await run_blocking(
-            lambda: PersistentRevocations(self.database, FileCheckpoint(self.checkpoint)),
+            lambda: PersistentRevocations(
+                self.database, FileCheckpoint(Path(self.checkpoint)), capacity=self.capacity
+            ),
             budget=budget,
         )
 
@@ -160,33 +165,62 @@ class Client:
     to its caller. Each connection uses fresh provider-owned TLS key establishment.
     """
 
-    def __init__(self, config: ClientConfig):
+    def __init__(self, config: ClientConfig) -> None:
         if not isinstance(config, ClientConfig):
             raise ConfigurationError("A validated ClientConfig is required")
         self._config = config
         self._provider: TLSProvider | None = None
         self._provider_lock = asyncio.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._refresh_required = False
 
     @property
     def config(self) -> ClientConfig:
         return self._config
 
-    async def connect(self) -> Session:
+    def _bind_loop(self) -> None:
         loop = asyncio.get_running_loop()
         if self._loop is not None and self._loop is not loop:
             raise StateError("SDK clients cannot be shared across event loops")
         self._loop = loop
+
+    async def refresh(self, *, tls: TLSConfig | None = None) -> None:
+        """Publish freshly loaded credentials for future connections, never weaker fallback.
+
+        Existing/in-flight sessions retain their captured provider. Revoke old keys
+        through the authority when they must be invalidated. Failure blocks future
+        connects until an explicit refresh succeeds; it never reuses the old cache.
+        """
+        self._bind_loop()
+        if tls is not None and not isinstance(tls, TLSConfig):
+            raise ConfigurationError("A validated TLSConfig is required")
+        async with asyncio.timeout(self._config.limits.handshake_timeout):
+            async with self._provider_lock:
+                candidate = tls if tls is not None else self._config.tls
+                self._refresh_required = True
+                self._provider = None
+                provider = await candidate.create_provider(
+                    Role.CLIENT, budget=self._config.limits.authentication_timeout
+                )
+                self._config = replace(self._config, tls=candidate)
+                self._provider = provider
+                self._refresh_required = False
+
+    async def connect(self) -> Session:
+        self._bind_loop()
         config = self._config
         # Includes provider construction, lock wait, DNS, TCP, retries and TLS.
         async with asyncio.timeout(config.limits.handshake_timeout):
             async with self._provider_lock:
+                if self._refresh_required:
+                    raise StateError("Credential refresh must succeed before new connections")
                 if self._provider is None:
                     self._provider = await config.tls.create_provider(
                         Role.CLIENT, budget=config.limits.authentication_timeout
                     )
+                provider = self._provider
             return await connect_with_retry(
-                config.host, config.port, self._provider, config.limits, config.retry
+                config.host, config.port, provider, config.limits, config.retry
             )
 
     @asynccontextmanager
@@ -202,6 +236,8 @@ class Client:
                 if connection.state is State.FAILED:
                     raise StateError("The SDK session failed before context completion")
                 await connection.close()
+                if connection.state is not State.CLOSED:
+                    raise StateError("The SDK session did not close successfully")
             finally:
                 if connection.state is not State.CLOSED:
                     connection.abort()
