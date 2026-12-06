@@ -13,7 +13,7 @@ from .errors import AuthenticationError, ConfigurationError
 from .files import credential_file
 from .identity import AuthenticationProvider, KeyStore, PeerIdentity, PinnedPeer
 from .policy import DEFAULT_POLICY, AuthenticationMode, CryptoPolicy, NegotiatedSecurity
-from .revocation import Revocations
+from .revocation import RevocationAuthority
 
 ALPN = b"quantumx/3"
 HYBRID_GROUP = "X25519MLKEM768"
@@ -39,7 +39,7 @@ class Capabilities:
 class CryptographicProvider(Protocol):
     role: Role
     capabilities: Capabilities
-    revocations: Revocations
+    revocations: RevocationAuthority
 
     def new_connection(self) -> SSL.Connection: ...
     def verify(self, connection: SSL.Connection) -> PeerIdentity: ...
@@ -67,7 +67,7 @@ class TLSProvider:
         peer: PinnedPeer,
         crl_bundle: Path | None = None,
         policy: CryptoPolicy = DEFAULT_POLICY,
-        revocations: Revocations | None = None,
+        revocations: RevocationAuthority | None = None,
     ):
         if not isinstance(role, Role) or not isinstance(peer, PinnedPeer):
             raise ConfigurationError("An explicit role and pinned peer policy are required")
@@ -75,7 +75,9 @@ class TLSProvider:
         if not isinstance(policy, CryptoPolicy):
             raise ConfigurationError("A validated cryptographic policy is required")
         self._policy = policy
-        self.revocations = revocations if revocations is not None else Revocations()
+        if not isinstance(revocations, RevocationAuthority) or revocations.durable is not True:
+            raise ConfigurationError("An explicit persistent peer revocation authority is required")
+        self.revocations = revocations
         self._keys = keys
         self._peer: AuthenticationProvider = peer
         backend = SSL.SSLeay_version(SSL.SSLEAY_VERSION).decode("ascii")
@@ -138,6 +140,12 @@ class TLSProvider:
             self._context = ctx
         except (SSL.Error, crypto.Error, OSError):
             raise ConfigurationError("Cannot configure the TLS provider") from None
+
+    @classmethod
+    async def create_async(cls, *, budget=10, **configuration):
+        from .workers import run_blocking
+
+        return await run_blocking(lambda: cls(**configuration), budget=budget)
 
     def new_connection(self) -> SSL.Connection:
         self.check_active()
@@ -202,8 +210,13 @@ class TLSProvider:
         )
 
     def subscribe_credentials(self, callback):
-        subscribe = getattr(self._keys, "subscribe", None)
-        return subscribe(callback) if subscribe else lambda: None
+        # Optional local acceleration only. Authoritative checks run in bounded workers.
+        subscribe = getattr(self._keys, "subscribe_local", None)
+        if subscribe is None:
+            return lambda: None
+        from .identity import spki_pin
+
+        return subscribe(spki_pin(self.local_certificate), callback)
 
     def security(self, connection: SSL.Connection) -> NegotiatedSecurity:
         self.verify(connection)

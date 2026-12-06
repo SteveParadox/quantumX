@@ -6,13 +6,15 @@ from pathlib import Path
 
 import atheris
 
-from quantumx.errors import ProtocolError
+from quantumx.checkpoint import ProtectedState
+from quantumx.errors import AuthenticationError, ProtocolError
 from quantumx.framing import parse_header
 from quantumx.messages import ApplicationMessage, MessagePolicy, decode_message, encode_message
 
 parse_header = atheris.instrument_func(parse_header)
 decode_message = atheris.instrument_func(decode_message)
 encode_message = atheris.instrument_func(encode_message)
+canonical_policy = atheris.instrument_func(ProtectedState.canonical_policy)
 POLICY = MessagePolicy("tenant", "orders")
 
 
@@ -21,7 +23,12 @@ def test_one_input(data: bytes):
     if not data:
         return
     payload = data[1:]
-    if data[0] & 1:
+    if data[0] % 3 == 2:
+        try:
+            canonical_policy(payload.decode("utf-8"))
+        except (UnicodeError, AuthenticationError):
+            return
+    elif data[0] % 3 == 1:
         try:
             parsed = decode_message(payload, POLICY)
         except ProtocolError:

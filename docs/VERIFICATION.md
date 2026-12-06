@@ -1,97 +1,44 @@
-# Critical-stage verification evidence (historical)
+# Verification index
 
-This report records the first-stage90-test run. Current high-stage results and
-known provider/CI blockers are in [HIGH_VERIFICATION.md](HIGH_VERIFICATION.md).
+Current package:0.5.0, v3 protocol. The latest PR5 shutdown/telemetry/documentation
+corrections and exact local results are in [PR5 review](PR5_REVIEW.md) and its
+machine-readable [case/source report](pr5-review-results.json). Do not treat an earlier
+case count or stored source fingerprint as evidence for a later code tree. Local tests
+are not hosted execution, external review or production certification.
 
-Executed 2026-12-04 on Linux with Python 3.12.16, pyOpenSSL 26.5.1,
-cryptography 51.0.1 and its **OpenSSL 4.1.1 (1 Dec 2026)** backend.
-The separate Go endpoint used **Go 1.27.4**, downloaded from go.dev and verified
-against the release SHA-256:
-7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840.
-The system OpenSSL CLI is a different 3.5.9 build and is not the Python TLS backend.
-
-## Results
-
-| Check | Outcome |
-|---|---|
-| Full automated test suite | 90 passed; zero failures, errors or skips |
-| Required independent interoperability | Go client -> quantumX server and quantumX client -> Go server both passed |
-| Hybrid enforcement | Independent classical-only Go server rejected before readiness/application communication |
-| Static lint | Ruff check passed |
-| Formatting | Ruff format check passed |
-| Python security analysis | Bandit passed for quantumx and demo.py |
-| Dependency advisory check | pip-audit reported no known vulnerabilities in the exported locked runtime/development requirements |
-| Independent Go harness analysis | go vet passed; gofmt applied |
-| Workflow schema/static analysis | actionlint v1.7.12 passed |
-| Build | Wheel and source distribution built successfully |
-| Artifact isolation | Both distributions exclude research and tests; no legacy encryption module in wheel |
-| Example entry point | demo.py --help succeeds; no hidden credential/trust generation |
-
-The per-test list and versions are in [verification-results.json](verification-results.json).
-NIST ACVP ML-KEM-768 key-generation case 26 is included as a pinned public vector:
-[fixture/source and full-source checksum](../tests/vectors/nist_mlkem768_keygen.json).
-The AES-256-GCM empty-message known-answer test uses the all-zero NIST CAVP example.
-These checks are limited conformance evidence, not an ACVP validation certificate.
-
-## Reproduce
+## Reproduce current checks
 
 ```sh
+uv lock --check
 uv sync --frozen --extra dev
-uv run --frozen --extra dev ruff check quantumx tests demo.py
-uv run --frozen --extra dev ruff format --check quantumx tests demo.py
-uv run --frozen --extra dev bandit -r quantumx demo.py -q
-uv run --frozen --extra dev pytest -q
-uv export --frozen --extra dev --no-emit-project --format requirements-txt --output-file audit-requirements.txt --quiet
-uv run --frozen --extra dev pip-audit -r audit-requirements.txt
+uv run --frozen --extra dev ruff check quantumx tests demo.py tools fuzz
+uv run --frozen --extra dev ruff format --check quantumx tests demo.py tools fuzz
+uv run --frozen --extra dev bandit -r quantumx demo.py tools -q
+uv run --frozen --extra dev pytest -q --junitxml=test-results.xml
+uv run --frozen --extra dev --extra fuzz python fuzz/parsers.py -runs=1000000 -max_len=66200 -rss_limit_mb=512 -seed=1
+uv run --frozen --extra dev python -m tests.post_churn
 go vet tests/interop_peer.go
+go vet tests/signature_peer.go
 go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/security.yml
-uv build
 ```
 
-Set QUANTUMX_GO when the Go binary is outside PATH. No cryptographic/authentication
-operation is mocked. TLS memory-BIO tests use distinct real provider endpoints,
-network lifecycle/dispatch tests use real sockets, and interop uses an executable
-implemented against Go's separate crypto/tls/crypto/mlkem stack with no OpenSSL link.
-Go test credentials are generated for each test; only its isolated test harness
-temporarily writes a 0600 unencrypted PKCS#8 key because Go's loader does not accept
-encrypted PKCS#8. The shipped PEMKeyStore rejects unencrypted keys.
+Set QUANTUMX_GO if Go is outside PATH. Go interoperability is mandatory and fails
+rather than silently skipping. Atheris is supported only for Linux/Python3.12.
+See [release checks](RELEASING.md) for advisory, SBOM, build/isolation and secret scans.
+Record exact runtime/provider/source identity with every result.
 
-The property suite exercises 2,200 generated cases per normal run across arbitrary
-input, fixed-size header fuzzing and valid frame round trips. Targeted tests additionally
-exercise semantic-invalid headers and real malformed hybrid TLS shares. This is not
-an exhaustive fuzz campaign or full TLS conformance suite.
+## Historical evidence
 
-## Evidence limits
+| Snapshot | Report | Meaning |
+|---|---|---|
+| Critical remediation | [Critical-stage record](CRITICAL_VERIFICATION.md) / verification-results.json | Original90-test measurements; later chronological notes are explicitly historical |
+| High-severity stage | [High-stage record](HIGH_VERIFICATION.md) | Original146-test stage; provider limitations remain documented |
+| Lifecycle integration | [Post-merge record](POST_MERGE_VERIFICATION.md) / [joint review](PR_REVIEW.md) | Earlier194/213-test snapshots and their source/control evidence |
+| Initial PR5 head2d0fdfa9 | [Authority record](AUTHORITATIVE_VERIFICATION.md) |251-test source snapshot before the follow-up corrections |
 
-Record reflection rejection demonstrates directional separation; exporters test endpoint
-agreement, domain separation and session isolation without exposing actual traffic keys.
-Neither those tests nor the failed legacy public-key reconstruction prove cryptographic
-hardness: that guarantee depends on the TLS/provider standards and their implementations.
-
-CI is configured for Python 3.12, 3.13 and 3.14 with mandatory Go interoperability,
-lint/format/static/advisory checks and artifact isolation. Hosted CI is currently
-blocked: both initial push and PR runs reported startup_failure before creating any
-jobs. [Observed PR run](https://github.com/SteveParadox/quantumX/actions/runs/47413732004)
-and [push run](https://github.com/SteveParadox/quantumX/actions/runs/47413580862).
-The API exposed neither job logs nor a diagnostic reason; workflow metadata appeared
-as BuildFailed. The browser could not access this private repository without a separate
-sign-in. Local actionlint v1.7.12 and YAML structure validation passed. Do not infer
-that the hosted matrix passed or assume billing, permissions or syntax as the cause.
-An account owner must inspect the Actions startup diagnostic before this blocker can
-be resolved; no security setting was weakened to bypass it.
-The adversarial pass was performed separately by the implementation agent, not an
-external cryptographer. Broader platform/load/fuzz coverage, operational validation
-and external independent cryptographic review remain required.
-
-Current post-merge lifecycle verification is in [POST_MERGE_VERIFICATION.md](POST_MERGE_VERIFICATION.md).
-The above90-case record is historical; it is not hosted verification of the corrected tree.
-
-Joint PR review (2026-12-05): see [review evidence](PR_REVIEW.md) for
-startup ownership, lifecycle visibility, queue-independent shared termination and
-exception-contained revocation notifications. The combined suite passes213 tests
-on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
-The account billing lock still blocks hosted verification; merging at the owner's
-request does not resolve R-009 or imply production certification. Linux/procfs,
-responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
-assumptions; arbitrary worker termination and cross-process instantaneous revocation
-are not implemented. quantumX remains experimental.
+Current cryptographic tests include actual provider conformance/KAT operations and
+independent Go signatures/TLS. Positive Go TLS covers mandatory hybrid KEX with explicit
+classical certificate compatibility; strict-PQ Go certificate incompatibility remains
+a tested rejection. No cryptographic primitive is mocked by the positive guarantees.
+Native OpenSSL/SQLite memory safety and external cryptographic assurance are not proven
+by Python parser coverage or local loopback measurements.

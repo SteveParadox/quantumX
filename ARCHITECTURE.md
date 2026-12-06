@@ -1,121 +1,124 @@
 # Architecture
 
-The v3 TLS architecture from the critical remediation is retained. Package 0.4.0
-adds custody, authentication policy, replay-sensitive application messages and
-bounded operational controls above that foundation.
+Package 0.5.0 retains the v3 provider-owned hybrid TLS protocol. It adds explicit
+persistent security authorities, bounded off-loop validation and local deployment
+permission. This describes current code; older measurements are indexed separately
+in [verification](docs/VERIFICATION.md). The implementation remains experimental.
 
-| Boundary | Modules/interfaces | Enforcement |
+| Boundary | Modules/interfaces | Enforced behavior |
 |---|---|---|
-| Cryptographic provider | provider.CryptographicProvider / TLSProvider | OpenSSL owns hybrid KEX, TLS key schedule, transcript/Finished, AEAD, nonces and directional secrets; actual negotiation checked |
-| Authentication policy | policy.CryptoPolicy; identity.AuthenticationProvider / PinnedPeer | Immutable local profile; verified roots, exact SAN, pins, usage and algorithm; no peer-selected policy |
-| Signature provider | signatures.SignatureProvider / SigningHandle | Maintained FIPS 204 ML-DSA-65; trusted key pin and bounded identity/audience/purpose context |
-| Custody | identity.KeyStore; keystore handles/vault | Encrypted atomic local persistence; purpose/state/expiry checks; TLS loading and CSR without raw application key export |
-| Secure byte transport | transport.SecureTransport / TLSStream | TLS memory BIO over asyncio streams; authenticated state, deadlines, expiry and terminal cleanup |
-| Ordered messages | framing; engine.Session | Strict bounded v3 frames; directional locks/sequences; authenticated dispatch and bounded pending operations |
-| Durable replay-sensitive operations | messages.ApplicationChannel; replay.ReplayStore | Canonical channel/tenant/audience/ID envelope; SQLite atomic scoped reservation before handler |
-| Network ownership | network; admission | Client/server sockets, bounded pre-TLS retry, connection/handshake/source/identity budgets, cleanup and health counters |
-| Artifact integrity | release; tools/package_release.py | Canonical SHA-256 manifest and independently trusted detached ML-DSA release signing |
+| TLS provider | provider.CryptographicProvider / TLSProvider | OpenSSL owns hybrid KEX, transcript/Finished, key schedule, directional secrets and record AEAD; actual negotiated policy is checked |
+| Identity/policy | identity.AuthenticationProvider / PinnedPeer; policy.CryptoPolicy | Mandatory PKI, exact configured SAN/SPKI authorization, immutable local algorithm policy; no peer-selected trust |
+| Credential custody | identity.KeyStore; keystore handles/vault | Encrypted regular-file loading, purpose/lifecycle/consistency checks, no plaintext private-key export |
+| Live authority | workers; transport authority monitor; revocation.RevocationAuthority | Bounded asynchronous credential/peer checks and monotonic freshness leases, including idle sessions |
+| Persistent state | checkpoint.ProtectedState / Checkpoint; PersistentRevocations; ReplayStore | Bounded local SQLite for peer tombstones, scoped replay reservations and deployment state, checked against an independently protected checkpoint |
+| Secure byte transport | transport.SecureTransport / TLSStream | Memory-BIO TLS, authenticated lifecycle, bounded I/O, expiry, reciprocal authenticated shutdown |
+| Application messages | framing; engine.Session; messages.ApplicationChannel | Strict framing/order, channel/tenant/audience/ID binding, reservation before dispatch, bounded pending work |
+| Network ownership | network; admission | Synchronous accepted-socket ownership, bounded tasks/admission, deadlines, forced administrative shutdown and health counters |
+| Release authorization | release.DeploymentGate; signature interfaces | Independently trusted ML-DSA integrity plus separately administered expiring allowlist and monotonic deployment floor |
+| Telemetry | telemetry.SecurityTelemetry | Fixed saturating counters, interval-limited/coalesced summaries, separate bounded best-effort sink dispatcher |
 
-These are in-process trusted extension interfaces. Arbitrary in-process plugins are
-not an attacker boundary. No microservices or distributed infrastructure are added.
-SQLite exists only for the explicitly requested atomic persistent replay state.
+These are trusted in-process extension contracts, not isolation from arbitrary plugins.
+SQLite is used for explicit persistent replay, peer revocation and deployment authority;
+no external database, microservice or distributed-consensus service is introduced.
 
-## Lifecycle and concurrency
+## Connection and cryptographic ownership
 
-OpenSSL owns TLS's internal state machine. The separate application lifecycle is
-NEW → HANDSHAKING → VERIFYING → CONFIRMING → ESTABLISHED → CLOSING → CLOSED.
-Failure/cancellation invalidates the session as FAILED. Terminal sessions cannot
-reactivate. TLS Finished, all local policies and encrypted role-specific readiness
-must succeed before constructing Session or invoking a network handler.
+OpenSSL owns its internal TLS state machine. The application lifecycle is NEW →
+HANDSHAKING → VERIFYING → CONFIRMING → ESTABLISHED → CLOSING → CLOSED. Fatal failure
+invalidates authentication and moves to FAILED. Terminal sessions cannot reactivate.
+TLS Finished, mandatory local policy, independent peer authorization and encrypted
+role-specific readiness must succeed before Session creation or application dispatch.
+Readiness proves receipt of an authenticated preface, not remote policy attestation.
 
-Each TLSStream/Session/Server belongs to one asyncio event loop. SSL calls and draining
-output BIO are synchronous without intervening awaits, preserving record order.
-Directional locks serialize sequence allocation and receive/commit; dispatch retains
-the receive lock through the handler. Queue admission happens before lock waits,
-and deadlines include those waits. No unbounded message task queue exists.
+Each TLSStream/Session/Server belongs to one asyncio event loop. Independent SSL
+connections share an immutable configured provider context. Configuration and
+credential/identity checks run in bounded workers; native TLS protocol calls still
+execute through the provider and are not forcibly preemptible. Output-BIO draining
+and socket.write have no intervening await, preserving ciphertext order. Directional
+locks retain full duplex; parser/sequence commit and handler dispatch are serialized.
 
-Received data is bounded before body allocation. StreamReader's 32 KiB limit can
-overshoot by a bounded platform transport read; BIO feed chunks are 16 KiB and frames
-at most 64 KiB. TLS/control-record wire bytes, session plaintext bytes, messages,
-lifetime, idle time, pending operations, admitted connections and handshakes are capped.
-OS/OpenSSL buffers still vary; no exact total-memory or global DDoS bound is claimed.
+The fast live guard performs no filesystem access. It checks terminal state, cached
+local/peer expiry, local notifications and a monotonic authority lease. Refresh age
+starts BEFORE storage work. Default lease is 1s, maximum 5s, with monitor interval and
+worker wait budget at most lease/3. A separate timer expires stalled validation.
+Local callbacks accelerate revocation; other local workers also observe persistent
+changes while idle. This is bounded staleness, not instantaneous business authorization.
 
-Server admission runs before task/crypto creation. Source addresses drive rate limits,
-never identity. Authenticated identity caps apply before the application handler.
-Global/source token buckets retain active or unrefilled records; capacity failure
-rejects rather than forgetting rate history. Network health exposes counts only.
+## Receive ownership and termination
 
-Vault operations use process/thread serialization and bounded lock acquisition.
-Managed rotation commits old retirement/new activation together. Local subscriptions
-abort active sessions; other processes recheck persisted state on their next I/O.
-Replay uses SQLite BEGIN IMMEDIATE and a unique scoped key across threads/processes;
-bounded asynchronous workers preserve reservations even if awaiting dispatch is cancelled.
-Event-loop operations and trusted secret-manager/filesystem calls must be cooperative;
-blocking handlers or stalled storage require OS/service isolation outside this library.
+There is one network-read owner under the transport read lock. A completed socket
+read belongs to the stream even if close/cancellation wins the caller's completion
+race. One bounded slot preserves at most 16KiB of encrypted input (or consumed EOF)
+before that lock transfers to shutdown. Closing consumes this input before issuing
+another read. It never releases discarded application-read plaintext to handlers.
+Aborted streams clear the slot. EOF remains abnormal; it cannot impersonate close_notify.
 
-## Failure and identity ownership
+Session.close publishes CLOSING/peer=None before awaits, rejects queued/new work and
+shares one shielded cleanup result. An admitted write may finish before one sequenced
+CLOSE. Cleanup has its own bounded writer path independent of application queue slots.
+Individual waiter cancellation cannot cancel the shared owner. Explicit abort and
+fatal failures win. Cancelled data operations remain fatal except expected close
+interruption. Application-level CLOSE is not proof of business completion.
 
-Fatal errors clear identity, binding and TLS references before socket cleanup. Handler
-errors are converted to sanitized categories, and telemetry never stringifies errors.
-Cancellation is fatal. CLOSE is authenticated; unauthenticated wire errors do not
-invoke application control handlers. Only pre-TLS connectivity failure can retry,
-with bounded attempts/deadline and an unchanged provider.
+TLS shutdown takes directional locks, processes provider WANT_READ/WANT_WRITE under
+an absolute deadline and requires reciprocal authenticated close_notify. Both shutdown
+phases share a receive-wire budget. Only the exact next sequenced peer CLOSE is a
+permitted simultaneous-close trailer. Unexpected data, truncation, missing/tampered
+alerts and abrupt EOF fail. No quiet-shutdown or plaintext fallback is introduced.
 
-One provider authorizes one configured peer name and up to 16 provisioned rotation pins.
-Providers are immutable policy snapshots; new policy/credentials require a fresh
-provider/connection. Existing sessions never inherit an accidental weaker update.
-Raw traffic secrets are inaccessible. The public RFC 9266 binding is channel identity,
-not an application encryption key. Provider-defined key-update initiation is unsupported
-by this binding; reconnect under strict policy before lifetime/usage limits.
+Server registers accepted resources before scheduling, and task-done cleanup covers
+pre-start cancellation or task creation failure. Listener startup is non-serving until
+ownership is registered. Administrative Server.close stops admission and invalidates
+all network resources immediately, then waits only within an absolute shutdown budget.
+ShutdownResult is a shared historical snapshot; health distinguishes owned sockets from
+pending handlers. Cancellation-ignoring Python cannot be forcibly terminated. Previously
+delivered data/identity copies and side effects cannot be revoked from application memory.
 
-The old v2/OQS implementation remains inert archived text, excluded from wheels/sdists.
-No config/import path promotes it to the active runtime.
+## Persistent policy and recovery
 
-## Post-merge ownership and termination correction
+Sixteen daemon security workers execute process-wide with no submission queue. Replay
+also bounds its local work admission. Cancelled/timed-out jobs retain their slots until
+actual work exits. Saturation fails closed; it may deny unrelated validation too.
+Use separate supervised processes when hard workload isolation is needed.
 
-AcceptedConnection registers each reader/writer synchronously before creating its
-handler task. A bounded owner registry and task registry hold deterministic release
-paths in both finally and task-done callbacks; cancellation before coroutine startup
-and task-creation failure still abort the socket. Cleanup is idempotent and restores
-admission/identity/handshake accounting exactly once.
+ProtectedState uses bounded cross-process shared/exclusive locks around SQLite AND
+checkpoint reads/writes. Replay persists its exact scope/retention/capacity; peer
+revocation retains permanent bounded tombstones; deployment policy retains generation,
+expiry, allowed digests and floor. Normal opens never create missing history. Explicit
+bootstrap is an offline administrative operation, not automatic recovery.
 
-Session.close records intent before awaiting, rejects new writes, and shares a single
-owned cleanup task/result. Cancelling one waiter does not cancel cleanup. Already
-admitted writes serialize before the single CLOSE marker. Failed/closed states remain
-terminal. TLSStream separately owns bounded reciprocal TLS shutdown; every SSL/BIO
-operation rechecks state around suspension, and close/abort events wake pending I/O
-without cancelling unrelated caller tasks. Full-duplex reads/writes remain separate.
+The checkpoint must be independently protected outside database restore operations.
+Matching rollback of BOTH files, selective table restoration preserving tokens and
+privileged edits are outside this file backend's guarantees. Interrupted dual writes
+fail closed rather than discarding history. Vault JSON remains trusted administrative
+metadata and must not be rolled back to ACTIVE. There is no implemented hardware or
+distributed checkpoint backend. See [state and recovery contracts](docs/AUTHORITATIVE_STATE.md).
 
-Server.close is an administrative forced stop: listener admission stops immediately,
-all owned transports/identities are invalidated, and cancelled handlers are waited on
-only until the absolute shutdown_timeout budget (default Limits.close_timeout).
-Unresponsive tasks remain tracked in a bounded registry until they exit. A handler
-calling close is excluded from self-wait, but its network session is also invalidated.
-Graceful application shutdown should use Session.close before administrative stop.
-Caller cancellation does not abandon the independently owned server cleanup task.
-Python cannot forcibly stop arbitrary blocking code; isolate untrusted/noncooperative
-workloads in supervised processes. Event-loop progress and nonblocking callbacks/storage
-remain assumptions.
+## Telemetry and bounds
 
-SecurityTelemetry uses fixed saturating counters and at most one aggregate log per
-configured interval, with no source/identity labels. The default aggregator is shared
-process-wide; pass a dedicated instance for listener-specific counters. Logging errors
-cannot bypass enforcement; handlers must be nonblocking (use bounded operational log
-queues when appropriate). No raw exception strings or cryptographic material are logged.
+Counters have fixed labels and saturate; no payload, key material or arbitrary exception
+text enters them. record/flush update memory and make nonblocking logging submissions.
+One process-wide daemon sink worker has a queue of at most 64 summaries plus one active
+job. Each telemetry object has at most one pending summary; later opportunities coalesce
+and increment logging_dropped. Cumulative counters remain available through health.
+Queue overflow, sink exceptions and invalid/failing clock readings cannot bypass
+admission, validation or cleanup. No security-worker capacity is used for logging.
 
-## Joint PR integration review
+flush submits best-effort work; it does not wait for emission. Shutdown never joins a
+blocked sink. A permanently stuck sink can prevent later logs until recovery/restart,
+but the queue stays bounded. Custom clock callbacks must be fast/nonblocking; arbitrary
+native code holding the GIL or a stalled event loop cannot be preempted by Python threads.
+This is not durable audit logging, guaranteed delivery or process isolation.
 
-Listener creation is non-serving until the Server owns it. Cancellation during
-start_serving closes the listener; a late startup result after shutdown is closed
-without accepting clients. Server.close returns an immutable ShutdownResult snapshot
-(forced_connections, pending_handlers, startup_pending, listener_closed, complete).
-Repeated callers share it; health reports current counts. active/owned_transports count
-network resources; pending_handlers counts live tasks, including a shutdown initiator
-until it exits. Released network slots cannot admit new work after shutdown begins.
+Frames, BIO chunks, receive buffers, wire/session bytes, lifetimes, queues, connection
+counts, handshakes, source/identity records and databases are bounded. OS/provider
+buffers still vary. There is no global DDoS capacity or exact total-memory guarantee.
+Raw traffic secrets remain inaccessible, RFC9266 bindings are public channel identity,
+and provider KeyUpdate initiation remains unsupported. Strict-PQ Go TLS certificate
+compatibility is still limited; no weaker retry conceals it. Archived v2/OQS research
+remains inert text excluded from installed artifacts.
 
-Session.state reports CLOSING and peer becomes None as soon as closure starts, even
-while an already admitted write finishes. Internal transport state remains private.
-The single termination owner bypasses application queue admission, still subject to
-sequence, byte and absolute close budgets. Cancellation before an owner's first step
-invalidates the session. Revocation callback failures use bounded, exception-contained
-telemetry, allowing remaining notifications to run. See docs/PR_REVIEW.md.
+Python logging's own interpreter-exit hooks or handler locks may still block process
+exit. Bounded Server.close does not promise bounded interpreter termination; use a
+supervisor/separate logging process when that stronger guarantee is required.

@@ -54,7 +54,9 @@ def test_admission_cancellation_releases_preowned_socket(pq_endpoints, monkeypat
 def test_admission_task_creation_failure_rolls_back(pq_endpoints, monkeypatch):
     async def scenario():
         _, sp = pq_endpoints
-        server = Server(sp, echo_handler)
+        from quantumx.telemetry import SecurityTelemetry
+
+        server = Server(sp, echo_handler, telemetry=SecurityTelemetry())
         original_create = asyncio.create_task
         failure = asyncio.Event()
 

@@ -25,9 +25,11 @@ inputs. Prefer a high-entropy secret-manager passphrase, owned 0700 directories 
 length is not entropy. Python/OpenSSL memory cannot guarantee secret zeroization.
 A compromised process, root account or malicious trusted extension can access secrets.
 
-Peer Revocations invalidate subscribed live sessions and block subsequent I/O.
-Managed own-key rotation/revocation invalidates subscribed sessions; other vault
-instances/processes observe persistent invalidation on the next I/O guard. Cert/key
+Persistent peer revocation and managed own-key invalidation have process-local
+notification acceleration plus bounded off-loop authority checks for idle and active
+sessions. Other local workers observe successful durable changes within their
+configured authority lease, assuming event-loop progress. No synchronous storage I/O
+runs in the fast guard. Cert/key
 expiry has an independent timer. New credentials/certificates require a new provider
 and reconnection. Revocation is never evicted to make room; full registries fail closed.
 Static pin denylists and optional fresh CRL_CHECK_ALL remain supported. There is no
@@ -36,7 +38,8 @@ automatic OCSP/CRL retrieval; trust-store/CRL updates require controlled replace
 ApplicationChannel durably reserves scoped IDs before dispatch. Retention covers
 accepted message expiry plus configured skew; expired wire messages cannot re-enter.
 This is not indefinite business-ID deduplication, exactly-once execution or rollback
-of committed handler effects. Database loss/rollback invalidates restart guarantees.
+of committed handler effects. Database loss or checkpoint mismatch fails closed. Matching rollback of both database
+and checkpoint, selective table restores and privileged rewriting are not detected.
 Maintain one authoritative shared local replay store for the intended service scope.
 
 Never enable key logging or log payloads, private keys, shared/traffic secrets,
@@ -51,7 +54,8 @@ commit, impact and a minimal reproduction without real credentials. Coordinate
 public disclosure and remediation; no response-time SLA or bug bounty is promised.
 
 [The register](SECURITY_AUDIT.md) distinguishes resolved defects, unsupported features
-and assurance blockers. PR #1 is merged; this phase is proposed separately above that verified baseline.
+and assurance limits. The implemented runtime is the 0.5.0/v3 foundation; historical
+reports identify the source snapshot to which each measurement applies.
 External independent review and broader platform/network validation remain release gates.
 
 Post-merge lifecycle corrections and evidence are in
@@ -60,16 +64,34 @@ supported Linux/procfs backend; Windows ACL equivalence is not claimed. Graceful
 requires reciprocal authenticated alerts; administrative server stop invalidates all
 owned sessions and is forced cleanup. Asyncio cancellation cannot kill arbitrary code.
 
-Hosted CI currently cannot start because GitHub visibly reports an account billing
-lock. The owner must resolve that lock and rerun the full matrix. No hosted success,
-financial-account modification or removal of mandatory checks is claimed.
 
-Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
-startup ownership, lifecycle visibility, queue-independent shared termination and
-exception-contained revocation notifications. The combined suite passes213 tests
-on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
-The account billing lock still blocks hosted verification; merging at the owner's
-request does not resolve R-009 or imply production certification. Linux/procfs,
-responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
-assumptions; arbitrary worker termination and cross-process instantaneous revocation
-are not implemented. quantumX remains experimental.
+## Current operational boundaries
+
+Live validation runs in bounded daemon workers, including idle cross-process checks.
+The fast guard checks monotonic freshness plus cached local/peer expiry without storage
+I/O. The default credential lease is 1s/max5s. Storage outages and worker saturation fail
+closed; deadlines still require a responsive event loop.
+
+Telemetry keeps fixed saturating counters and submits interval-limited/coalesced summaries
+to a separate daemon worker, with at most 64 queued plus one active summary. Each object
+has one pending summary; dropped opportunities and sink failures are counted. flush is
+nonblocking submission, not delivery. A stuck sink cannot consume security-worker slots
+or make shutdown wait; arbitrary native/GIL-blocking code is not forcibly preemptible.
+Custom clocks must be nonblocking; invalid/throwing readings drop a log opportunity
+without changing admission or cleanup. No durable audit-log guarantee is provided.
+
+TLS shutdown retains completed encrypted reads across cancellation/ownership transfer.
+EOF remains abnormal, shutdown wire budgets cover all phases, and unreceived application
+data cannot be silently called successful completion.
+
+The [authority/recovery contract](docs/AUTHORITATIVE_STATE.md), [current verification](docs/VERIFICATION.md)
+and [PR5 follow-up register](docs/PR5_REVIEW.md) describe scope, migration and remaining
+limits. Checkpoints must be independently protected outside database restoration. Vault
+metadata must not be restored to an earlier ACTIVE state. Current deployment permission
+requires DeploymentGate and separately administered policy; signature verification alone
+is insufficient. There is no automatic reset, plaintext fallback or weak authentication
+profile selected by failure handling. Local success is not hosted/external certification.
+
+Python logging's own interpreter-exit hooks or handler locks may still block process
+exit. Bounded Server.close does not promise bounded interpreter termination; use a
+supervisor/separate logging process when that stronger guarantee is required.

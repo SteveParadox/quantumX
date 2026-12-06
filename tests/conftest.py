@@ -9,7 +9,15 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from OpenSSL import SSL
 
-from quantumx import PEMKeyStore, PinnedPeer, Role, TLSProvider, spki_pin
+from quantumx import (
+    FileCheckpoint,
+    PEMKeyStore,
+    PersistentRevocations,
+    PinnedPeer,
+    Role,
+    TLSProvider,
+    spki_pin,
+)
 from quantumx.policy import CryptoPolicy
 
 PASSWORD = b"test-only-secret-passphrase"
@@ -24,6 +32,12 @@ class Material:
 class PKI:
     def __init__(self, path, root_key=None):
         self.path = path
+        (path / "security-state").mkdir(mode=0o700)
+        (path / "security-checkpoints").mkdir(mode=0o700)
+        self.revocations = PersistentRevocations.create(
+            path / "security-state" / "peer.db",
+            FileCheckpoint(path / "security-checkpoints" / "peer.checkpoint"),
+        )
         self.root_key = root_key if root_key is not None else ed25519.Ed25519PrivateKey.generate()
         now = datetime.now(UTC)
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "quantumX test root")])
@@ -95,6 +109,7 @@ class PKI:
 
     def provider(self, role, own, peer, **kwargs):
         kwargs.setdefault("policy", CryptoPolicy.classical_compatibility())
+        kwargs.setdefault("revocations", self.revocations)
         return TLSProvider(
             role=role,
             keys=own.keys,

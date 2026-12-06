@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantumx"
-version = "0.4.0"
+version = "0.5.0"
 description = "Experimental mutually authenticated hybrid TLS communication foundation"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.15"
 dependencies = ["pyOpenSSL==26.5.1", "cryptography==51.0.1"]
 
 [project.optional-dependencies]

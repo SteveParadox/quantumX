@@ -9,8 +9,19 @@ from pathlib import Path
 
 from OpenSSL import SSL
 
-from quantumx import CryptoPolicy, PEMKeyStore, PinnedPeer, Role, Server, TLSProvider, connect
+from quantumx import (
+    CryptoPolicy,
+    FileCheckpoint,
+    PEMKeyStore,
+    PersistentRevocations,
+    PinnedPeer,
+    Role,
+    Server,
+    TLSProvider,
+    connect,
+)
 from quantumx.errors import ConfigurationError, QuantumXError
+from quantumx.workers import run_blocking
 
 
 def password_input(descriptor):
@@ -32,7 +43,12 @@ def password_input(descriptor):
 
 
 async def main(args):
-    provider = TLSProvider(
+    revocations = await run_blocking(
+        lambda: PersistentRevocations(args.revocation_state, FileCheckpoint(args.checkpoint)),
+        budget=5,
+    )
+    provider = await TLSProvider.create_async(
+        revocations=revocations,
         role=Role(args.role),
         keys=PEMKeyStore(args.cert, args.key, password_input(args.password_fd)),
         trust_roots=args.ca,
@@ -77,6 +93,8 @@ if __name__ == "__main__":
     parser.add_argument("--cert", type=Path, required=True)
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument("--ca", type=Path, required=True)
+    parser.add_argument("--revocation-state", type=Path, required=True)
+    parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--peer-name", required=True)
     parser.add_argument("--peer-spki", required=True)
     parser.add_argument("--host", default="127.0.0.1")

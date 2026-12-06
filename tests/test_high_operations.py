@@ -295,17 +295,24 @@ def test_qx020_secondary_socket_cleanup_failure_still_invalidates(pq_endpoints, 
         session = await connect("127.0.0.1", listener.port, cp)
         writer = session._transport._writer
         actual_abort = writer.transport.abort
+        monitor = session._transport._monitor_task
         try:
 
             def broken():
                 raise RuntimeError("untrusted details must not enter telemetry")
 
+            class BrokenCancellation:
+                cancel = staticmethod(broken)
+
+            session._transport._monitor_task = BrokenCancellation()
             monkeypatch.setattr(writer.transport, "abort", broken)
             monkeypatch.setattr(writer, "close", broken)
             session.abort()
             assert session.state is State.FAILED and session.peer is None
             session.abort()
         finally:
+            if monitor is not None:
+                monitor.cancel()
             actual_abort()
             await listener.close()
 

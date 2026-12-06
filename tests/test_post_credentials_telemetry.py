@@ -105,9 +105,9 @@ def test_r006_fixed_cardinality_aggregation_concurrent_counts_and_logging_failur
         def info(self, *args, **kwargs):
             raise RuntimeError("sensitive logger backend details")
 
-    logger = logging.getLogger("quantumx")
+    logger = logging.getLogger("quantumx.telemetry-test")
     telemetry = SecurityTelemetry(interval=1, clock=lambda: now[0], logger=logger)
-    with caplog.at_level(logging.INFO, logger="quantumx"):
+    with caplog.at_level(logging.INFO, logger=logger.name):
 
         def record(_):
             for _ in range(2000):
@@ -120,12 +120,15 @@ def test_r006_fixed_cardinality_aggregation_concurrent_counts_and_logging_failur
         now[0] = 2
         telemetry.flush()
         telemetry.flush()
-        assert len(caplog.records) == 1
-        assert caplog.records[0].qx_counts["rejected"] == 16000
+        assert telemetry._idle.wait(1)
+        records = [record for record in caplog.records if record.name == logger.name]
+        assert len(records) == 1
+        assert records[0].qx_counts["rejected"] == 16000
         assert len(telemetry.counters) == len(Event)
     broken = SecurityTelemetry(clock=lambda: now[0], logger=BrokenLogger())
     now[0] += 2
     broken.record(Event.REJECTED)
+    assert broken._idle.wait(1)
     assert broken.counters["rejected"] == broken.counters["logging_failed"] == 1
     with pytest.raises(ConfigurationError):
         broken.record("attacker-controlled-label")

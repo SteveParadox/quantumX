@@ -31,6 +31,7 @@ class Session:
         self._close_task = None
         self._closing = False
         self._pending = 0
+        self._partial_frame = False
 
     @asynccontextmanager
     async def _operation(self, lock, deadline):
@@ -111,8 +112,10 @@ class Session:
                 raise ResourceLimitError("Message budget exhausted")
             if header.sequence != self._recv_sequence:
                 raise ProtocolError("Replayed or out-of-order frame")
+            self._partial_frame = header.kind is Kind.DATA
             payload = await self._transport.read_exactly(header.length)
         self._check()
+        self._partial_frame = False
         # No await between the replay check, authorization/state recheck and commit.
         self._recv_sequence += 1
         if header.kind is Kind.CLOSE:
@@ -213,6 +216,7 @@ class Session:
             return
         try:
             async with asyncio.timeout_at(deadline):
+                self._check_frame_completion()
                 if send_marker:
                     # One internal owner, bounded by the close deadline. It must
                     # not compete for ordinary application admission slots.
@@ -227,7 +231,12 @@ class Session:
                     if send_marker
                     else b""
                 )
+                self._check_frame_completion()
                 await self._transport.close(expected_trailer=trailer)
         except BaseException:
             self.abort()
             raise
+
+    def _check_frame_completion(self):
+        if self._partial_frame:
+            raise ProtocolError("Cannot gracefully close an incomplete application frame")

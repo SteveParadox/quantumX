@@ -1,3 +1,16 @@
+# Adversarial review index
+
+The current PR5 follow-up review, confirmed read/logging races, corrected paths and
+limits are in [PR5_REVIEW.md](PR5_REVIEW.md). This was a separate same-agent review,
+not external independent cryptographic approval. Current architecture is in
+[ARCHITECTURE.md](../ARCHITECTURE.md); measurements are in [VERIFICATION.md](VERIFICATION.md).
+
+The material below is a chronological historical review record. References to next-I/O
+revocation, synchronous logging assumptions or earlier case counts describe those older
+source snapshots, not the current implementation.
+
+---
+
 # Separate adversarial implementation pass
 
 Reviewer: implementation agent, after the initial replacement and end-to-end tests.
@@ -175,3 +188,23 @@ request does not resolve R-009 or imply production certification. Linux/procfs,
 responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
 assumptions; arbitrary worker termination and cross-process instantaneous revocation
 are not implemented. quantumX remains experimental.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](AUTHORITATIVE_STATE.md), [five-finding register](AUTHORITATIVE_FINDINGS.md)
+and [current local verification](AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.

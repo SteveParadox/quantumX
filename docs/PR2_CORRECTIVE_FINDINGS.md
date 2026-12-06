@@ -1,3 +1,5 @@
+> Historical findings snapshot. Current authoritative-state dispositions are in [AUTHORITATIVE_FINDINGS.md](AUTHORITATIVE_FINDINGS.md); shutdown/telemetry/documentation corrections are in [PR5_REVIEW.md](PR5_REVIEW.md).
+
 # PR #2 corrective findings register
 
 Reviewed 2026-12-05 against main 1bb4893aaf4029672a0ac95378168337ec0ec2d3.
@@ -36,3 +38,11 @@ Hosted Actions remain blocked: the actual annotation on run 47495791001 says
 Local verification is not hosted success. The account owner must resolve the lock and
 rerun the complete workflow. QX-005 independent strict-PQ TLS compatibility and QX-009
 KeyUpdate binding limitations remain partial. No certification or external review is claimed.
+
+##0.5.0 authoritative-state continuation
+
+The previous unresolved dispositions for QX-R2-002/006/008/009/013 above describe the
+prior main tree. They are superseded by the scoped implementation/evidence and
+remaining trust assumptions in [AUTHORITATIVE_FINDINGS.md](AUTHORITATIVE_FINDINGS.md).
+The0.5.0 APIs require explicit persistent peer authority and checkpointed replay state;
+they do not silently upgrade a legacy empty/in-memory backend.

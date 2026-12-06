@@ -1,3 +1,5 @@
+> Current follow-up: [PR5 review and R4-001..003 matrix](docs/PR5_REVIEW.md). Earlier stage registers and case counts below retain their historical scope.
+
 # Security findings register
 
 Updated 2026-12-05. Classification: **experimental**; no independent cryptographic
@@ -73,3 +75,37 @@ request does not resolve R-009 or imply production certification. Linux/procfs,
 responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
 assumptions; arbitrary worker termination and cross-process instantaneous revocation
 are not implemented. quantumX remains experimental.
+
+## Authoritative-state correction in0.5.0
+
+The earlier reports describe their historical source snapshots. Current live
+validation uses bounded daemon workers, nonblocking fast guards and monotonic
+authority leases (default1s, maximum5s), including idle cross-process invalidation.
+TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
+deployment stores open without creating missing history and enforce fixed policy.
+Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
+local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+
+The [state/recovery contracts](docs/AUTHORITATIVE_STATE.md), [five-finding register](docs/AUTHORITATIVE_FINDINGS.md)
+and [current local verification](docs/AUTHORITATIVE_VERIFICATION.md) supersede older
+synchronous/process-local or signature-only descriptions for these paths. Matching
+rollback of both DB and checkpoint, selective table restoration, privileged edits,
+instantaneous global revocation, arbitrary worker termination and automatic lost-history
+reconstruction are not provided. Vault metadata remains an administrative trust boundary.
+Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+require independent operational protection; no hardware/distributed authority or TUF
+implementation is claimed. The implementation remains experimental.
+
+## PR5 follow-up: current corrections
+
+QX-R4-001 preserves consumed encrypted reads/EOF across shutdown ownership transfer;
+all shutdown read phases share the wire budget. QX-R4-002 moves sink invocation to
+a separate bounded daemon dispatcher, contains clock/sink failures and exposes fixed
+drop counters. QX-R4-003 replaces obsolete active architecture/threat/security statements
+and indexes historical evidence separately. Additional telemetry-clock admission and
+first-phase wire-budget regressions are included. See docs/PR5_REVIEW.md for source
+references, negative controls, final verification and exact limits.
+
+Mandatory hybrid TLS, independent peer identity, authority leases and checkpoint
+contracts remain unchanged. No broader certification, native preemption or durable
+log-delivery guarantee is added.

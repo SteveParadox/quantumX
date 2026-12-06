@@ -7,11 +7,28 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from quantumx import ApplicationChannel, MessagePolicy, ReplayStore, Server, State, connect
+from quantumx import (
+    ApplicationChannel,
+    FileCheckpoint,
+    MessagePolicy,
+    ReplayStore,
+    Server,
+    State,
+    connect,
+)
 from quantumx.errors import ProtocolError, ResourceLimitError, TransportError
 from quantumx.messages import ApplicationMessage, decode_message, encode_message
 
 from .conftest import run
+
+
+def replay(path, policy, *, create=False, **options):
+    anchors = path.parent / "replay-checkpoints"
+    anchors.mkdir(mode=0o700, exist_ok=True)
+    checkpoint = FileCheckpoint(anchors / (path.name + ".checkpoint"))
+    return (ReplayStore.create if create else ReplayStore)(
+        path, policy, checkpoint=checkpoint, **options
+    )
 
 
 def message(policy, now=100, identifier=None, *, binding=bytes(32), body=b"body", ttl=10):
@@ -29,7 +46,7 @@ def message(policy, now=100, identifier=None, *, binding=bytes(32), body=b"body"
 def test_qx007_atomic_duplicate_rejection_across_threads_and_restart(tmp_path):
     policy = MessagePolicy("tenant", "orders", clock_skew=0)
     path = tmp_path / "replay.db"
-    store = ReplayStore(path, policy, clock=lambda: 100)
+    store = replay(path, policy, create=True, clock=lambda: 100)
     item = message(policy)
 
     def claim(_):
@@ -42,7 +59,7 @@ def test_qx007_atomic_duplicate_rejection_across_threads_and_restart(tmp_path):
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(claim, range(16)))
     assert sum(results) == 1
-    restarted = ReplayStore(path, policy, clock=lambda: 100)
+    restarted = replay(path, policy, clock=lambda: 100)
     with pytest.raises(ProtocolError):
         restarted.claim("client.test", item)
 
@@ -50,7 +67,7 @@ def test_qx007_atomic_duplicate_rejection_across_threads_and_restart(tmp_path):
 def test_qx007_capacity_does_not_evict_live_state_and_clock_rollback_fails(tmp_path):
     clock = [100]
     policy = MessagePolicy("tenant", "orders", clock_skew=0)
-    store = ReplayStore(tmp_path / "replay.db", policy, capacity=1, clock=lambda: clock[0])
+    store = replay(tmp_path / "replay.db", policy, create=True, capacity=1, clock=lambda: clock[0])
     first = message(policy)
     store.claim("client.test", first)
     with pytest.raises(ResourceLimitError):
@@ -66,7 +83,7 @@ def test_qx007_capacity_does_not_evict_live_state_and_clock_rollback_fails(tmp_p
 
 def test_qx007_scope_expiry_and_malformed_ids_rejected_before_claim(tmp_path):
     policy = MessagePolicy("tenant", "orders")
-    store = ReplayStore(tmp_path / "replay.db", policy, clock=lambda: 100)
+    store = replay(tmp_path / "replay.db", policy, create=True, clock=lambda: 100)
     valid = message(policy)
     for invalid in (
         replace(valid, tenant="other"),
@@ -87,7 +104,7 @@ def test_qx007_qx018_real_network_replay_scope_enforcement(tmp_path, pq_endpoint
     async def scenario():
         cp, sp = pq_endpoints
         policy = MessagePolicy("tenant", "orders")
-        store = ReplayStore(tmp_path / "replay.db", policy)
+        store = replay(tmp_path / "replay.db", policy, create=True)
         seen = []
 
         async def handler(session):
@@ -167,7 +184,7 @@ class DurableReplayMachine(RuleBasedStateMachine):
         self.path = Path(self.directory.name) / "state.db"
         self.policy = MessagePolicy("tenant", "orders", clock_skew=0)
         self.now = 100
-        self.store = ReplayStore(self.path, self.policy, capacity=4, clock=lambda: self.now)
+        self.store = replay(self.path, self.policy, create=True, capacity=4, clock=lambda: self.now)
         self.accepted = {}
 
     @rule()
@@ -191,7 +208,7 @@ class DurableReplayMachine(RuleBasedStateMachine):
 
     @rule()
     def restart(self):
-        self.store = ReplayStore(self.path, self.policy, capacity=4, clock=lambda: self.now)
+        self.store = replay(self.path, self.policy, capacity=4, clock=lambda: self.now)
 
     @rule()
     def expire(self):

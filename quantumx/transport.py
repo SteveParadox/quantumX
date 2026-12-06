@@ -20,6 +20,7 @@ from .errors import (
 from .identity import PeerIdentity
 from .provider import CryptographicProvider, Role
 from .telemetry import DEFAULT_TELEMETRY, Event, SecurityTelemetry
+from .workers import run_blocking
 
 READ_CHUNK = 16384
 READY = {Role.CLIENT: b"QX3 client ready\n", Role.SERVER: b"QX3 server ready\n"}
@@ -42,6 +43,7 @@ class Limits:
     idle_timeout: float = 60.0
     max_pending_operations: int = 16
     max_handshakes: int = 8
+    credential_lease: float = 1.0
 
     def __post_init__(self):
         for name in (
@@ -53,6 +55,7 @@ class Limits:
             "max_lifetime",
             "authentication_timeout",
             "idle_timeout",
+            "credential_lease",
         ):
             value = getattr(self, name)
             if (
@@ -61,6 +64,8 @@ class Limits:
                 or not (math.isfinite(value) and 0 < value <= 3600)
             ):
                 raise ConfigurationError("Invalid deadline")
+        if self.credential_lease > 5:
+            raise ConfigurationError("Credential lease must not exceed five seconds")
         for name, ceiling in (
             ("max_payload", 65536),
             ("max_handshake_bytes", 1 << 20),
@@ -116,7 +121,11 @@ class TLSStream:
         self._reader, self._writer = reader, writer
         self._provider = provider
         self.limits = limits
-        self._tls: SSL.Connection | None = provider.new_connection()
+        self._tls: SSL.Connection | None = None
+        self._validated_until = 0.0
+        self._authority_handle = self._monitor_task = None
+        self._credential_expiration = 0.0
+        self._refresh_lock = asyncio.Lock()
         self._state = State.NEW
         self._peer: PeerIdentity | None = None
         self._read_lock, self._write_lock = asyncio.Lock(), asyncio.Lock()
@@ -129,6 +138,8 @@ class TLSStream:
         self._termination_reason = None
         self._peer_notified = False
         self._wire_received = 0
+        self._pending_ciphertext: bytes | None = None
+        self._interrupted_plaintext = False
         self._binding = self._security = None
         self._unsubscribe = self._unsubscribe_credentials = None
         self._idle_handle = None
@@ -167,8 +178,9 @@ class TLSStream:
             raise StateError("TLS operation interrupted by termination")
         return self._tls
 
-    async def _io(self, operation, *, closing=False):
-        # Race bounded I/O against termination without cancelling the caller's task.
+    async def _io(self, operation, *, closing=False, completed=None):
+        # Race bounded I/O against termination. A consumed network read must be
+        # handed to its next owner even if termination/cancellation wins this race.
         event = self._abort_event if closing else self._io_end
         if event.is_set():
             operation.close()
@@ -178,27 +190,44 @@ class TLSStream:
         except BaseException:
             operation.close()
             raise
-        waiting = event.wait()
+        ended = None
         try:
-            ended = asyncio.create_task(waiting)
-        except BaseException:
-            waiting.close()
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)
-            raise
-        try:
+            waiting = event.wait()
+            try:
+                ended = asyncio.create_task(waiting)
+            except BaseException:
+                waiting.close()
+                raise
             done, _ = await asyncio.wait((pending, ended), return_when=asyncio.FIRST_COMPLETED)
             if ended in done or event.is_set():
                 raise StateError("TLS operation interrupted by termination")
             result = await pending
             self._connection(closing=closing)
         finally:
-            for task in (pending, ended):
+            tasks = (pending,) if ended is None else (pending, ended)
+            for task in tasks:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(pending, ended, return_exceptions=True)
-        self._connection(closing=closing)  # Cleanup itself suspended; revalidate again.
+            try:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            finally:
+                if (
+                    completed is not None
+                    and pending.done()
+                    and not pending.cancelled()
+                    and pending.exception() is None
+                ):
+                    completed(pending.result())
+        self._connection(closing=closing)
         return result
+
+    def _preserve_ciphertext(self, data):
+        if self._state in (State.FAILED, State.CLOSED):
+            return
+        if self._pending_ciphertext is not None or len(data) > READ_CHUNK:
+            raise ResourceLimitError("TLS ciphertext handoff capacity exhausted")
+        # Includes b"" so a consumed abrupt EOF cannot become authenticated closure.
+        self._pending_ciphertext = data
 
     def _operation_failed(self, error):
         if isinstance(error, StateError) and self._state in (State.CLOSING, State.CLOSED):
@@ -236,13 +265,81 @@ class TLSStream:
                 raise StateError("An authenticated established connection is required")
             if monotonic() - self._start >= self.limits.max_lifetime:
                 raise ResourceLimitError("Connection lifetime exhausted")
-            self._provider.check_active()
-            self._provider.revocations.check(self._peer.spki_sha256)
-            if time.time() >= self._peer.expires_at:
-                raise AuthenticationError("Peer certificate expired")
+            if asyncio.get_running_loop().time() >= self._validated_until:
+                raise AuthenticationError("Authoritative credential lease expired")
+            self._provider.revocations.check_local(self._peer.spki_sha256)
+            if time.time() >= min(self._peer.expires_at, self._credential_expiration):
+                raise AuthenticationError("Authenticated credential expired")
         except BaseException:
             self.abort()
             raise
+
+    async def _refresh_authority(self):
+        # One in-flight refresh per connection. Its age starts before storage work.
+        async with self._refresh_lock:
+            self._connection()
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            peer = self._peer
+
+            def validate():
+                self._provider.check_active()
+                if peer is not None:
+                    self._provider.revocations.check(peer.spki_sha256)
+                expiration = self._provider.credential_expiration
+                if (
+                    type(expiration) not in (int, float)
+                    or not math.isfinite(expiration)
+                    or expiration <= time.time()
+                ):
+                    raise AuthenticationError("Authoritative credential expiration is invalid")
+                return expiration
+
+            expiration = await run_blocking(
+                validate,
+                budget=min(self.limits.authentication_timeout, self.limits.credential_lease / 3),
+            )
+            self._connection()
+            deadline = started + self.limits.credential_lease
+            if loop.time() >= deadline:
+                raise AuthenticationError("Authoritative validation completed too late")
+            self._validated_until = deadline
+            self._credential_expiration = expiration
+            if self._authority_handle:
+                self._authority_handle.cancel()
+            if self._state is State.ESTABLISHED:
+                self._authority_handle = loop.call_at(deadline, self._authority_expired)
+
+    async def _monitor_authority(self):
+        try:
+            while self._state is State.ESTABLISHED:
+                await asyncio.sleep(self.limits.credential_lease / 3)
+                if self._state is State.ESTABLISHED:
+                    await self._refresh_authority()
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            self._termination_reason = "authority_unavailable"
+            self._telemetry.record(Event.AUTHORITY_FAILED)
+            self.abort()
+
+    def _authority_expired(self):
+        self._termination_reason = "authority_lease_expired"
+        self._telemetry.record(Event.AUTHORITY_FAILED)
+        self.abort()
+
+    def _stop_authority(self):
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        for operation in (self._authority_handle, self._monitor_task):
+            if operation is not None and operation is not current:
+                try:
+                    operation.cancel()
+                except Exception:
+                    # Secondary cleanup failure cannot retain authenticated state/socket.
+                    self._telemetry.record(Event.CONNECTION_FAILED)
 
     def _flush(self, *, closing=False):
         # No await between a libssl operation, draining its BIO and writer.write:
@@ -263,7 +360,13 @@ class TLSStream:
 
     async def _feed(self, *, closing=False):
         self._connection(closing=closing)
-        data = await self._io(self._reader.read(READ_CHUNK), closing=closing)
+        if self._pending_ciphertext is None:
+            await self._io(
+                self._reader.read(READ_CHUNK), closing=closing, completed=self._preserve_ciphertext
+            )
+        connection = self._connection(closing=closing)
+        data = self._pending_ciphertext
+        self._pending_ciphertext = None
         if not data:
             self._termination_reason = "abrupt_eof"
             raise TransportError("Unexpected end of TLS stream")
@@ -271,7 +374,8 @@ class TLSStream:
             self._handshake_bytes += len(data)
             if self._handshake_bytes > self.limits.max_handshake_bytes:
                 raise ResourceLimitError("Handshake byte budget exhausted")
-        self._connection(closing=closing).bio_write(data)
+        if connection.bio_write(data) != len(data):
+            raise TransportError("TLS input made incomplete progress")
         self._wire_received += len(data)
         if (
             self._wire_received
@@ -284,6 +388,13 @@ class TLSStream:
         self._transition(State.NEW, State.HANDSHAKING)
         try:
             async with asyncio.timeout(self.limits.handshake_timeout):
+                connection = await run_blocking(
+                    self._provider.new_connection, budget=self.limits.authentication_timeout
+                )
+                if self._state is not State.HANDSHAKING:
+                    raise StateError("TLS initialization interrupted by termination")
+                self._tls = connection
+                await self._refresh_authority()
                 while True:
                     try:
                         self._connection().do_handshake()
@@ -296,8 +407,19 @@ class TLSStream:
                         await self._feed()
                 async with asyncio.timeout(self.limits.authentication_timeout):
                     self._transition(State.HANDSHAKING, State.VERIFYING)
-                    self._peer = self._provider.verify(self._connection())
-                    self._security = self._provider.security(self._connection())
+                    connection = self._connection()
+                    peer = await run_blocking(
+                        lambda: self._provider.verify(connection),
+                        budget=self.limits.authentication_timeout,
+                    )
+                    self._connection()
+                    self._peer = peer
+                    security = await run_blocking(
+                        lambda: self._provider.security(connection),
+                        budget=self.limits.authentication_timeout,
+                    )
+                    self._connection()
+                    self._security = security
                     # RFC 9266's fixed label, zero-length context, 32-byte output.
                     self._binding = self._connection().export_keying_material(
                         b"EXPORTER-Channel-Binding", 32, b""
@@ -324,12 +446,19 @@ class TLSStream:
                 self._unsubscribe_credentials = self._provider.subscribe_credentials(
                     lambda: loop.call_soon_threadsafe(self.abort)
                 )
-                self._live()  # Recheck credentials after readiness, before any handler access.
+                await self._refresh_authority()
+                self._live()  # Fresh authority after readiness/subscriptions, before publication.
+                monitoring = self._monitor_authority()
+                try:
+                    self._monitor_task = asyncio.create_task(monitoring)
+                except BaseException:
+                    monitoring.close()
+                    raise
                 self._activity()
                 remaining = min(
                     self.limits.max_lifetime - (monotonic() - self._start),
                     self._peer.expires_at - time.time(),
-                    self._provider.credential_expiration - time.time(),
+                    self._credential_expiration - time.time(),
                 )
                 self._expiry_handle.cancel()
                 self._expiry_handle = loop.call_later(max(0, remaining), self.abort)
@@ -343,26 +472,32 @@ class TLSStream:
 
     async def _read_plain(self, count: int) -> bytes:
         result = bytearray()
-        while len(result) < count:
-            try:
-                chunk = self._connection().recv(min(READ_CHUNK, count - len(result)))
-                if not chunk:
-                    raise TransportError("Unexpected empty TLS record")
-                result.extend(chunk)
-                self._flush()
-            except SSL.WantReadError:
-                self._flush()
-                await self._drain()
-                await self._feed()
-            except SSL.ZeroReturnError:
-                self._peer_notified = True
-                raise TransportError(
-                    "TLS close_notify preceded complete application CLOSE"
-                ) from None
-            except SSL.Error:
-                self._termination_reason = "tls_record_failed"
-                raise TransportError("TLS record processing failed") from None
-        return bytes(result)
+        try:
+            while len(result) < count:
+                try:
+                    chunk = self._connection().recv(min(READ_CHUNK, count - len(result)))
+                    if not chunk:
+                        raise TransportError("Unexpected empty TLS record")
+                    result.extend(chunk)
+                    self._flush()
+                except SSL.WantReadError:
+                    self._flush()
+                    await self._drain()
+                    await self._feed()
+                except SSL.ZeroReturnError:
+                    self._peer_notified = True
+                    self._termination_reason = "peer_notify_before_application_close"
+                    raise TransportError(
+                        "TLS close_notify preceded complete application CLOSE"
+                    ) from None
+                except SSL.Error:
+                    self._termination_reason = "tls_record_failed"
+                    raise TransportError("TLS record processing failed") from None
+            return bytes(result)
+        except BaseException:
+            if result:
+                self._interrupted_plaintext = True
+            raise
 
     async def _write_plain(self, data: bytes):
         offset = 0
@@ -376,6 +511,7 @@ class TLSStream:
             await self._drain()
 
     async def read_exactly(self, count: int) -> bytes:
+        result = b""
         try:
             async with asyncio.timeout(self.limits.frame_timeout), self._read_lock:
                 self._live()
@@ -395,6 +531,8 @@ class TLSStream:
                 self._activity()
                 return result
         except BaseException as error:
+            if result:
+                self._interrupted_plaintext = True
             self._operation_failed(error)
             raise
 
@@ -434,9 +572,11 @@ class TLSStream:
         if self._state is State.CLOSED:
             return
         self._state = State.FAILED
+        self._stop_authority()
         self._termination_reason = self._termination_reason or "aborted"
         self._peer = None
         self._tls = None
+        self._pending_ciphertext = None
         self._binding = self._security = None
         self._detach_subscriptions()
         if self._idle_handle:
@@ -463,6 +603,7 @@ class TLSStream:
                 self.abort()
                 return
             self._state = State.CLOSING
+            self._stop_authority()
             self._peer = None
             self._binding = self._security = None
             self._detach_subscriptions()
@@ -495,8 +636,11 @@ class TLSStream:
                 self._write_lock,
             ):
                 connection = self._connection(closing=True)
+                if self._interrupted_plaintext:
+                    raise TransportError("Application read was interrupted before completion")
                 # SSL_shutdown sends local close_notify. SSL_read processes peer's
                 # authenticated alert and any preceding in-flight application bytes.
+                received = 0
                 while True:
                     connection = self._connection(closing=True)
                     try:
@@ -509,8 +653,9 @@ class TLSStream:
                         await self._drain(closing=True)
                         self._connection(closing=True)
                         if connection.want_read():
-                            await self._feed(closing=True)
-                received = 0
+                            received += await self._feed(closing=True)
+                            if received > self.limits.max_handshake_bytes:
+                                raise ResourceLimitError("Shutdown wire budget exhausted") from None
                 trailer = bytearray()
                 while not complete:
                     self._connection(closing=True)
@@ -541,6 +686,7 @@ class TLSStream:
                 await self._io(self._writer.wait_closed(), closing=True)
                 self._connection(closing=True)
                 self._tls = None
+                self._pending_ciphertext = None
                 self._state = State.CLOSED
                 self._termination_reason = "reciprocal_close_notify"
         except TimeoutError:
