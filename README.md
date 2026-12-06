@@ -1,17 +1,46 @@
-# quantumX
+<p align="center">
+  <img src="docs/assets/quantumx-logo.png" alt="quantumX" width="640">
+</p>
 
-Encrypted messaging for Python services, built on hybrid post-quantum TLS.
+<p align="center">
+  <strong>Encrypted messaging for Python services, built on hybrid post-quantum TLS.</strong>
+</p>
+
+<p align="center">
+  <a href="docs/QUICKSTART.md">Getting started</a> &nbsp;·&nbsp;
+  <a href="docs/SDK.md">Documentation</a> &nbsp;·&nbsp;
+  <a href="examples/receipt_service.py">Examples</a> &nbsp;·&nbsp;
+  <a href="docs/BENCHMARKS.md">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="SECURITY.md">Security</a>
+</p>
+
+<p align="center">
+  <a href="docs/COMPATIBILITY.md"><img src="docs/assets/badges/python.svg" alt="Python 3.12–3.14"></a>
+  <a href="docs/QUICKSTART.md"><img src="docs/assets/badges/platform.svg" alt="Platform: Linux with procfs"></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License: Apache-2.0"></a>
+  <br>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/tls.svg" alt="TLS 1.3"></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/kex.svg" alt="Key establishment: X25519MLKEM768"></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/auth.svg" alt="Default authentication: ML-DSA-65"></a>
+  <br>
+  <a href="docs/SDK.md"><img src="docs/assets/badges/core-api.svg" alt="Core API v1"></a>
+  <a href="docs/EXPERIMENTAL_RELEASE.md"><img src="docs/assets/badges/status.svg" alt="Status: experimental"></a>
+</p>
+
+**Contents:** [What is quantumX?](#what-is-quantumx) · [Features](#features) ·
+[Getting started](#try-it-locally) · [Library API](#use-the-library) ·
+[Documentation](#find-your-way-around) · [Compatibility](#status-and-compatibility) ·
+[Development](#development) · [License](#license)
+
+---
+
+## What is quantumX?
 
 quantumX gives your application an async client/server API for exchanging messages
 between authenticated peers. TLS handles key establishment and encryption; the library
 handles connection lifecycles, message framing and the surrounding identity controls.
 
-**Python 3.12–3.14 · Linux with procfs · Experimental · Apache-2.0**
-
-[Quickstart](docs/QUICKSTART.md) · [API guide](docs/SDK.md) ·
-[Examples](examples/receipt_service.py) · [Architecture](ARCHITECTURE.md)
-
-## What you can build
+## Features
 
 Use quantumX to connect Python services or workers, explore post-quantum TLS, and
 integrate authenticated messaging into an existing application.

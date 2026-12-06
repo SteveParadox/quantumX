@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="20" viewBox="0 0 148 20" role="img" aria-label="KEX: X25519MLKEM768">
+  <title>KEX: X25519MLKEM768</title>
+  <rect width="34" height="20" fill="#374151"/>
+  <rect x="34" width="114" height="20" fill="#4f46e5"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    <text x="17.0" y="14">KEX</text>
+    <text x="91.0" y="14">X25519MLKEM768</text>
+  </g>
+</svg>

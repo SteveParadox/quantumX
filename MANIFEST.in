@@ -8,3 +8,5 @@ include demo.py
 recursive-include examples *.py
 
 include uv.lock
+
+recursive-include docs/assets *.png *.svg
