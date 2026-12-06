@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -57,6 +58,11 @@ def test_installed_wheel_secure_cli_client_and_server(pq_pki, tmp_path):
         capture_output=True,
         timeout=120,
     )
+    with zipfile.ZipFile(next(wheels.glob("*.whl"))) as artifact:
+        names = artifact.namelist()
+        assert "quantumx/py.typed" in names
+        assert "quantumx/core.py" in names and "quantumx/infrastructure.py" in names
+        assert not any(n.startswith(("tests/", "research/")) for n in names)
     installed = tmp_path / "installed"
     subprocess.run(
         [

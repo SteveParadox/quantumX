@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "exports": [
+    "ApplicationError",
+    "AuthenticationError",
+    "AuthenticationMode",
+    "BackpressureError",
+    "CORE_API_VERSION",
+    "Client",
+    "ClientConfig",
+    "ConfigurationError",
+    "ConnectionHandler",
+    "ConnectivityError",
+    "CryptoPolicy",
+    "Handler",
+    "KeyStore",
+    "Limits",
+    "NegotiatedSecurity",
+    "PEMKeyStore",
+    "PeerIdentity",
+    "PinnedPeer",
+    "ProtocolError",
+    "QuantumXError",
+    "ResourceLimitError",
+    "RetryPolicy",
+    "RevocationFiles",
+    "Role",
+    "Server",
+    "ServerConfig",
+    "Session",
+    "ShutdownResult",
+    "State",
+    "StateError",
+    "TLSConfig",
+    "TransportError",
+    "serve",
+    "spki_pin"
+  ],
+  "fields": {
+    "TLSConfig": [
+      "credentials",
+      "trust_roots",
+      "peer",
+      "revocations",
+      "policy",
+      "crl_bundle"
+    ],
+    "ClientConfig": [
+      "host",
+      "port",
+      "tls",
+      "limits",
+      "retry"
+    ],
+    "ServerConfig": [
+      "tls",
+      "host",
+      "port",
+      "limits",
+      "admission",
+      "shutdown_timeout"
+    ],
+    "RevocationFiles": [
+      "database",
+      "checkpoint"
+    ]
+  }
+}

@@ -1,9 +1,17 @@
 # quantumX
 
+**Developer-first post-quantum security SDK and infrastructure toolkit for Python.**
+
+Embed authenticated encrypted communication in services using a supported core API,
+then add explicit custody, revocation, replay and deployment controls as needed.
+Start with the [SDK guide and API contract](docs/SDK.md).
+`quantumx.core` provides the Core API v1 stability contract for the 0.6.x patch line;
+`quantumx.infrastructure` exposes explicit advanced integration tools.
+
 **Experimental. Independent cryptographic review and broader validation are required.
 No formal verification, FIPS validation or production certification is claimed.**
 
-Package 0.5.0 hardens the v3 communication foundation: TLS 1.3 with actual
+Package 0.6.0 adds Core API v1 and managed client/server scopes over the v3 foundation: TLS 1.3 with actual
 X25519MLKEM768 establishment, AES-256-GCM records, mutual verified X.509 identities,
 independently configured DNS SANs and SPKI pins. The default authentication policy
 requires ML-DSA-65 endpoint keys and an ML-DSA-65 verified certificate chain.
@@ -33,7 +41,8 @@ flowchart TD
 
 OpenSSL owns cryptographic protocol operations; application framing, admission and durable replay are separate boundaries. Strict PQ authentication trades interoperability for explicit algorithm assurance. Local SQLite reservations are not distributed exactly-once delivery.
 
-**Recorded evidence:** [current local checks](docs/PR5_REVIEW.md) cover actual crypto,
+**Recorded evidence:** [SDK checks](docs/SDK_VERIFICATION.md) and the preceding
+[security checks](docs/PR5_REVIEW.md) cover actual crypto,
 independent interoperability, concurrent shutdown, blocked log sinks, parser fuzzing
 and bounded churn. [Historical reports](docs/VERIFICATION.md#historical-evidence) are
 scoped to their original source snapshots. Tests do not establish production capacity,
@@ -71,22 +80,20 @@ the root. Never derive trust from incoming certificates, envelopes or addresses.
 
 ```python
 from pathlib import Path
-from quantumx import PEMKeyStore, PersistentRevocations, PinnedPeer, Role, TLSProvider, connect
+from quantumx.core import Client, ClientConfig, PEMKeyStore, PinnedPeer, RevocationFiles, TLSConfig
 
-async def exchange(passphrase: bytes, revocations: PersistentRevocations):
-    provider = await TLSProvider.create_async(
-        revocations=revocations,
-        role=Role.CLIENT,
-        keys=PEMKeyStore(Path("client-chain.pem"), Path("client.key"), passphrase),
+async def exchange(passphrase: bytes):
+    tls = TLSConfig(
+        credentials=PEMKeyStore(Path("client-chain.pem"), Path("client.key"), passphrase),
         trust_roots=Path("roots.pem"),
-        peer=PinnedPeer("server.example", frozenset(["REPLACE_WITH_VERIFIED_SPKI_SHA256"])),
+        peer=PinnedPeer("server.example", frozenset({"REPLACE_WITH_VERIFIED_SPKI_SHA256"})),
+        revocations=RevocationFiles("client-state/peers.db", "client-checkpoints/peers.checkpoint"),
     )
-    session = await connect("server.example", 8443, provider)
-    try:
+    client = Client(ClientConfig("server.example", 8443, tls))
+    async with client.session() as session:
         await session.send(b"authenticated confidential request")
-        return await session.receive()
-    finally:
-        await session.close()
+        reply = await session.receive()
+    return reply
 ```
 
 Replace the pin placeholder with the actual independently provisioned 64 lowercase
@@ -145,7 +152,7 @@ Summary delivery is best effort: overload/coalescing is counted and a permanentl
 sink can suppress later logs. Custom clocks/native plugins remain trusted dependencies;
 Python cannot forcibly terminate arbitrary GIL-blocking code.
 
-## Authoritative state in 0.5.0
+## Authoritative state
 
 Live credential checks run off-loop with bounded1-second default authority leases,
 including idle cross-process revocation checks. TLS requires an explicitly configured

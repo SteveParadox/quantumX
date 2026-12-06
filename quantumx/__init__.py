@@ -1,4 +1,6 @@
-"""Experimental quantumX v3. Legacy research is not an installed executable API."""
+"""Developer-first post-quantum security SDK. Security assurance remains experimental."""
+
+__version__ = "0.6.0"
 
 from .checkpoint import Checkpoint, FileCheckpoint
 from .engine import Session
@@ -11,10 +13,27 @@ from .provider import Role, TLSProvider
 from .release import DeploymentGate
 from .replay import ReplayStore
 from .revocation import PersistentRevocations, RevocationAuthority, Revocations
+from .sdk import (
+    CORE_API_VERSION,
+    Client,
+    ClientConfig,
+    RevocationFiles,
+    ServerConfig,
+    TLSConfig,
+    serve,
+)
 from .signatures import MLDSA65, SignatureContext, signature_provider
 from .transport import Limits, State
 
 __all__ = [
+    "__version__",
+    "CORE_API_VERSION",
+    "Client",
+    "ClientConfig",
+    "ServerConfig",
+    "TLSConfig",
+    "RevocationFiles",
+    "serve",
     "Checkpoint",
     "FileCheckpoint",
     "DeploymentGate",

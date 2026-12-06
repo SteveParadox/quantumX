@@ -4,10 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantumx"
-version = "0.5.0"
-description = "Experimental mutually authenticated hybrid TLS communication foundation"
+version = "0.6.0"
+description = "Developer-first post-quantum security SDK and infrastructure toolkit"
+readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = ["pyOpenSSL==26.5.1", "cryptography==51.0.1"]
+
+[project.urls]
+Repository = "https://github.com/SteveParadox/quantumX"
+Documentation = "https://github.com/SteveParadox/quantumX/blob/main/docs/SDK.md"
+Security = "https://github.com/SteveParadox/quantumX/blob/main/SECURITY.md"
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "hypothesis==6.170.28", "ruff==0.17.6", "bandit==1.9.4", "pip-audit==2.10.1"]
@@ -27,3 +33,6 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "ASYNC"]
+
+[tool.setuptools.package-data]
+quantumx = ["py.typed"]

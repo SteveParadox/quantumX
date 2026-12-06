@@ -1,6 +1,7 @@
 # Verification index
 
-Current package:0.5.0, v3 protocol. The latest PR5 shutdown/telemetry/documentation
+Current package:0.6.0, v3 protocol, Core API v1. SDK evidence is recorded in
+[SDK verification](SDK_VERIFICATION.md). The preceding PR5 shutdown/telemetry/documentation
 corrections and exact local results are in [PR5 review](PR5_REVIEW.md) and its
 machine-readable [case/source report](pr5-review-results.json). Do not treat an earlier
 case count or stored source fingerprint as evidence for a later code tree. Local tests

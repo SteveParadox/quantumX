@@ -90,3 +90,12 @@ and operational validation remain outstanding. No formal verification, FIPS vali
 production certification, secure zeroization, hardware custody or endpoint-malware
 protection is claimed. Current and historical evidence are separated in
 [verification](docs/VERIFICATION.md) and the [findings register](SECURITY_AUDIT.md).
+
+## SDK integration boundary
+
+Core API v1 adds resource ownership scopes and validated local configuration, not a
+new cryptographic trust mechanism. Application configuration, credential providers and
+authority backends are trusted dependencies. SDK scopes cannot repair malicious
+application handlers, establish trust from a network address or guarantee transaction
+completion. Reusable clients are event-loop scoped; each connection retains fresh TLS
+state. See [the SDK contract](docs/SDK.md) for cancellation and deadline semantics.
