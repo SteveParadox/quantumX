@@ -16,3 +16,6 @@ test-results.xml
 lifecycle-churn.json
 
 .mypy_cache/
+
+qx-lab/
+benchmark.json

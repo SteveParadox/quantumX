@@ -81,3 +81,23 @@ reconstruction are not provided. Vault metadata remains an administrative trust 
 Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
 require independent operational protection; no hardware/distributed authority or TUF
 implementation is claimed. The implementation remains experimental.
+
+## 0.6.1 experimental publication preparation
+
+The [release notes](EXPERIMENTAL_RELEASE.md), [quickstart](QUICKSTART.md),
+[compatibility policy](COMPATIBILITY.md) and [deployment checklist](DEPLOYMENT_CHECKLIST.md)
+now form the consumer-facing release documentation. Source distributions include the
+reference integration; wheels contain only the SDK. No tag, PyPI publication or
+production signing is implied. Select the final reviewed commit after integration
+review; follow the clean-checkout build/SBOM/manifest process above and mark any
+GitHub release as a prerelease. Hosted startup failures remain a distinct verification
+blocker and cannot be replaced by local test counts.
+
+## Licensing gate
+
+The owner-selected project license is Apache-2.0, declared by SPDX expression in
+pyproject.toml. LICENSE and NOTICE must be present in the source archive and the
+wheel's dist-info/licenses directory; License-Expression and License-File metadata
+must match. The installed-artifact regression and CI archive checks enforce this.
+Do not publish unlicensed artifacts or assume dependency licenses are replaced by
+the project's license. Licensing changes require an explicit owner decision.

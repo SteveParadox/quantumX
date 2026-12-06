@@ -1,0 +1,123 @@
+{
+  "base": "498204635014e8a3bfef6fc019714f9e72a40d0c",
+  "date": "2026-12-06",
+  "package": "0.6.1",
+  "status": "experimental preparation; not a published/signed release",
+  "verification": "local; hosted CI not established",
+  "tests": {
+    "312": {
+      "tests": "311",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "13.621"
+    },
+    "313": {
+      "tests": "311",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "14.250"
+    },
+    "314": {
+      "tests": "311",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "14.207"
+    }
+  },
+  "source_files": [
+    {
+      "sha256": "ad648ec3019db21b50738e2b32985f5508bddcd10f1784467d166f8e617ceb3c",
+      "path": "examples/receipt_service.py"
+    },
+    {
+      "sha256": "2b622c36db42acf4fed8d8ef6bb5e22723396ebd03376394fd9d8311342c0e53",
+      "path": "examples/lab.py"
+    },
+    {
+      "sha256": "142919ca05ce5d0ce683a4ff5a09fffc8a043045737241ec21485f6161e94193",
+      "path": "examples/__init__.py"
+    },
+    {
+      "sha256": "ac13684a6bb9605a8bd33ed7b38f5266904c0ea9d6cf317c03a2735b141dce27",
+      "path": "tests/test_reference_integration.py"
+    },
+    {
+      "sha256": "eadb1182f9590874abd4735b0a2ffe05ee925ae46268f963c7c7fdce50a2b2b7",
+      "path": "MANIFEST.in"
+    },
+    {
+      "sha256": "d337fdf3f7b15bde484f67625b89c6594f35d957cbb067159cb29c920b0f5465",
+      "path": ".github/workflows/security.yml"
+    },
+    {
+      "sha256": "8061240e0ec83b5cd2cdc2811c278c58d6ae0280cec2317e3d842c701ace04cc",
+      "path": "pyproject.toml"
+    },
+    {
+      "sha256": "4e3c28c4edccac3e3bd212bdba751ba66c3e0a2a29ca5f5f0a4f530361154599",
+      "path": "uv.lock"
+    },
+    {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "path": "LICENSE"
+    },
+    {
+      "sha256": "a11d6633007517a78c5b353c99602b92cf3d2177f76669b67dfe464555853515",
+      "path": "NOTICE"
+    },
+    {
+      "sha256": "359c2791467c19dec91a905c86441930d635e538145a29f895e3dae12db6f14a",
+      "path": "tests/test_high_examples.py"
+    }
+  ],
+  "reference_cases": [
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[{}]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[data1]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[[]]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[{]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[data4]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[{\"v\":1,\"v\":1,\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"text\":\"a\"}]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[{\"v\":true,\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"text\":\"a\"}]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[{\"v\":1,\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"text\":\"\\ud800\"}]",
+    "test_reference_schema_rejects_malformed_and_ambiguous_messages[data8]",
+    "test_reference_percentiles_use_documented_nearest_rank",
+    "test_installed_reference_rotation_revocation_reconnect_benchmark_and_shutdown",
+    "test_reference_parser_property_bounds",
+    "test_reference_local_config_rejects_symlink_fifo_size_and_permissions",
+    "test_reference_rejects_boolean_receipt_version_on_authenticated_channel"
+  ],
+  "runtime_only_wheel_smoke": {
+    "process_pairs": 3,
+    "round_trips": 1200,
+    "development_dependencies_installed": false
+  },
+  "benchmarks": "reference-benchmark.json",
+  "new_runtime_dependencies": [],
+  "checks": [
+    "Ruff lint/format",
+    "Bandit including examples",
+    "mypy runtime / SDK / examples / consumer fixtures",
+    "Go vet",
+    "actionlint",
+    "pinned dependency advisory scan",
+    "redacted Gitleaks"
+  ],
+  "license": {
+    "expression": "Apache-2.0",
+    "files": [
+      "LICENSE",
+      "NOTICE"
+    ],
+    "decision": "explicitly selected by project owner",
+    "canonical_text_source": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "artifact_regression": "tests.test_high_examples.test_installed_wheel_secure_cli_client_and_server",
+    "verified": [
+      "wheel License-Expression/License-File metadata",
+      "sdist PKG-INFO License-Expression/License-File metadata",
+      "exact LICENSE/NOTICE content in both archives"
+    ]
+  }
+}

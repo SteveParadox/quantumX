@@ -1,4 +1,10 @@
 prune research
 prune tests
+include LICENSE NOTICE
 include README.md SECURITY.md THREAT_MODEL.md ARCHITECTURE.md SECURITY_AUDIT.md
 recursive-include docs *.md *.json
+
+include demo.py
+recursive-include examples *.py
+
+include uv.lock
