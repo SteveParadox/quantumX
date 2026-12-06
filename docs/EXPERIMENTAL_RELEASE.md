@@ -13,6 +13,15 @@ custody, revocation, replay and deployment controls. TLS owns all key establishm
 traffic-secret derivation and record protection. The project remains experimental
 pending independent external review and broader validation.
 
+## License
+
+The project owner selected Apache-2.0. The root LICENSE contains the standard license
+text, NOTICE records project attribution, and package metadata declares the SPDX
+expression Apache-2.0. Both wheel and source distribution include LICENSE and NOTICE;
+automated packaging checks verify their contents and metadata. Separately installed
+third-party dependencies retain their own terms. Experimental assurance does not change
+with this licensing decision.
+
 ## Installation
 
 Linux with procfs and CPython 3.12–3.14 is required. Windows/macOS credential backends

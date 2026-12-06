@@ -55,3 +55,18 @@ Publication is a separate reviewed action and must preserve the hosted-CI blocke
 actual successful jobs execute. No hosted success, tag, PyPI upload or signed production
 release is claimed. See [release notes](EXPERIMENTAL_RELEASE.md) and
 [publication process](RELEASING.md).
+
+## Owner-selected licensing correction
+
+Review confirmed that the original PR source and prepared wheel/sdist had neither
+a software license nor package license metadata. The owner explicitly selected
+Apache-2.0. Added the canonical Apache License text, project NOTICE attribution, SPDX
+License-Expression and explicit license-file configuration. The existing installed
+artifact regression now builds both archives and verifies exact LICENSE/NOTICE bytes,
+wheel metadata and sdist PKG-INFO metadata. CI separately asserts archive inclusion.
+
+All 311 tests pass again on each supported Python version after this correction.
+The original unlicensed prepared artifacts are superseded; regenerate clean-checkout
+artifacts/SBOM/manifest from the licensed head before any distribution. This changes
+licensing/packaging only and does not alter runtime cryptographic policy or supported
+platforms. Third-party dependencies retain their own licenses.

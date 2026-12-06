@@ -4,6 +4,9 @@ Use this as a review record. It is not a production-readiness certification.
 
 ## Release and host
 
+- [ ] Confirm Apache-2.0 LICENSE/NOTICE and SPDX package metadata are present in
+  source/wheel artifacts; review separately installed dependency terms.
+
 - [ ] Use a reviewed immutable source commit/artifact; record version, commit, hashes,
   provider version, platform and dependency SBOM. Verify origin against independently
   provisioned release trust and current administrative deployment authorization.

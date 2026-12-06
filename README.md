@@ -171,3 +171,9 @@ File checkpoints are independently protected commit markers, not hardware anti-r
 roots: co-restoring DB and checkpoint, selective table restores and privileged edits
 remain outside the trust boundary. Lost history is not repaired by discarding it.
 The v3 wire remains compatible; explicit authority bootstrap is a deliberate API change.
+
+## License
+
+quantumX is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+Third-party dependencies retain their own licenses. The experimental security
+classification and supported-platform limitations remain unchanged.

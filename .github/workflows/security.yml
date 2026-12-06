@@ -52,11 +52,13 @@ jobs:
               with zipfile.ZipFile(path) as archive:
                   assert not any(n.startswith(("research/", "tests/", "examples/")) for n in archive.namelist())
                   assert "quantumx/py.typed" in archive.namelist()
+                  for suffix in (".dist-info/licenses/LICENSE", ".dist-info/licenses/NOTICE"):
+                      assert any(n.endswith(suffix) for n in archive.namelist())
           for path in pathlib.Path("dist").glob("*.tar.gz"):
               with tarfile.open(path) as archive:
                   names = archive.getnames()
                   assert not any("/research/" in n or "/tests/" in n for n in names)
-                  for suffix in ("/demo.py", "/uv.lock", "/examples/receipt_service.py", "/examples/lab.py"):
+                  for suffix in ("/LICENSE", "/NOTICE", "/demo.py", "/uv.lock", "/examples/receipt_service.py", "/examples/lab.py"):
                       assert any(n.endswith(suffix) for n in names)
           PY
       - name: Redacted secret scan

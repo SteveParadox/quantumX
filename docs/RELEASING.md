@@ -92,3 +92,12 @@ production signing is implied. Select the final reviewed commit after integratio
 review; follow the clean-checkout build/SBOM/manifest process above and mark any
 GitHub release as a prerelease. Hosted startup failures remain a distinct verification
 blocker and cannot be replaced by local test counts.
+
+## Licensing gate
+
+The owner-selected project license is Apache-2.0, declared by SPDX expression in
+pyproject.toml. LICENSE and NOTICE must be present in the source archive and the
+wheel's dist-info/licenses directory; License-Expression and License-File metadata
+must match. The installed-artifact regression and CI archive checks enforce this.
+Do not publish unlicensed artifacts or assume dependency licenses are replaced by
+the project's license. Licensing changes require an explicit owner decision.

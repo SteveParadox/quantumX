@@ -5,7 +5,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -53,16 +55,33 @@ def test_installed_wheel_secure_cli_client_and_server(pq_pki, tmp_path):
     root = Path(__file__).resolve().parents[1]
     wheels = tmp_path / "wheels"
     subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(wheels)],
+        ["uv", "build", "--out-dir", str(wheels)],
         check=True,
         capture_output=True,
         timeout=120,
     )
     with zipfile.ZipFile(next(wheels.glob("*.whl"))) as artifact:
         names = artifact.namelist()
+        metadata_name = next(n for n in names if n.endswith(".dist-info/METADATA"))
+        prefix = metadata_name.rsplit("/", 1)[0]
+        metadata = BytesParser().parsebytes(artifact.read(metadata_name))
+        assert metadata["License-Expression"] == "Apache-2.0"
+        assert set(metadata.get_all("License-File", [])) == {"LICENSE", "NOTICE"}
+        for name in ("LICENSE", "NOTICE"):
+            assert artifact.read(f"{prefix}/licenses/{name}") == (root / name).read_bytes()
         assert "quantumx/py.typed" in names
         assert "quantumx/core.py" in names and "quantumx/infrastructure.py" in names
         assert not any(n.startswith(("tests/", "research/")) for n in names)
+    with tarfile.open(next(wheels.glob("*.tar.gz"))) as artifact:
+        for name in ("LICENSE", "NOTICE"):
+            member = next(n for n in artifact.getnames() if n.endswith(f"/{name}"))
+            assert artifact.extractfile(member).read() == (root / name).read_bytes()
+        metadata_name = next(
+            n for n in artifact.getnames() if n.count("/") == 1 and n.endswith("/PKG-INFO")
+        )
+        metadata = BytesParser().parsebytes(artifact.extractfile(metadata_name).read())
+        assert metadata["License-Expression"] == "Apache-2.0"
+        assert set(metadata.get_all("License-File", [])) == {"LICENSE", "NOTICE"}
     installed = tmp_path / "installed"
     subprocess.run(
         [
