@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="87" height="20" viewBox="0 0 87 20" role="img" aria-label="core API: v1">
+  <title>core API: v1</title>
+  <rect width="60" height="20" fill="#374151"/>
+  <rect x="60" width="27" height="20" fill="#3b82f6"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    <text x="30.0" y="14">core API</text>
+    <text x="73.5" y="14">v1</text>
+  </g>
+</svg>
