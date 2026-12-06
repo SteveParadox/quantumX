@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-06",
+  "baseline_commit": "be55a669ec281100cb104be58ee5f5cb5baa447b",
+  "environment": "Linux x86_64, Python 3.12.16, pyOpenSSL 26.5.1, cryptography 51.0.1; ephemeral shared host",
+  "before": [
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.3616671710000219,
+      "rps": 752.0193053108303,
+      "thread_starts": 320,
+      "validation_counts": {
+        "peer_verifications": 128,
+        "active_checks": 320
+      },
+      "tracemalloc_peak_bytes": 621063,
+      "tracemalloc_remaining_bytes": 122421,
+      "rss_peak_kib": 50076,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    },
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.3910462759999973,
+      "rps": 736.136545323674,
+      "thread_starts": 320,
+      "validation_counts": {
+        "peer_verifications": 128,
+        "active_checks": 320
+      },
+      "tracemalloc_peak_bytes": 658820,
+      "tracemalloc_remaining_bytes": 117777,
+      "rss_peak_kib": 47188,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    },
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.3431436209999674,
+      "rps": 762.390547064233,
+      "thread_starts": 320,
+      "validation_counts": {
+        "peer_verifications": 128,
+        "active_checks": 320
+      },
+      "tracemalloc_peak_bytes": 651384,
+      "tracemalloc_remaining_bytes": 128003,
+      "rss_peak_kib": 47444,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    }
+  ],
+  "after": [
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.2947154749999754,
+      "rps": 790.9073613258693,
+      "thread_starts": 16,
+      "validation_counts": {
+        "peer_verifications": 64,
+        "active_checks": 256
+      },
+      "tracemalloc_peak_bytes": 669359,
+      "tracemalloc_remaining_bytes": 193180,
+      "rss_peak_kib": 48660,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    },
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.2820855130000837,
+      "rps": 798.6986746335174,
+      "thread_starts": 16,
+      "validation_counts": {
+        "peer_verifications": 64,
+        "active_checks": 256
+      },
+      "tracemalloc_peak_bytes": 661046,
+      "tracemalloc_remaining_bytes": 190060,
+      "rss_peak_kib": 48536,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    },
+    {
+      "connections": 32,
+      "round_trips": 1024,
+      "concurrency": 4,
+      "payload_bytes": 128,
+      "seconds": 1.2022337060000154,
+      "rps": 851.7478713909779,
+      "thread_starts": 15,
+      "validation_counts": {
+        "peer_verifications": 64,
+        "active_checks": 256
+      },
+      "tracemalloc_peak_bytes": 663089,
+      "tracemalloc_remaining_bytes": 189101,
+      "rss_peak_kib": 48532,
+      "final_fds": 7,
+      "baseline_fds_including_listener": 8,
+      "scope": "isolated Linux loopback, instrumented real PQ TLS; explicit benchmark-only admission budget; tracemalloc enabled"
+    }
+  ]
+}

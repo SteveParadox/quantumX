@@ -19,3 +19,6 @@ lifecycle-churn.json
 
 qx-lab/
 benchmark.json
+
+model-results/
+states/

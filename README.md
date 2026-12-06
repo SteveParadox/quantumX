@@ -20,7 +20,7 @@
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License: Apache-2.0"></a>
   <br>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/tls.svg" alt="TLS 1.3"></a>
-  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/kex.svg" alt="Key establishment: X25519MLKEM768"></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/kex.svg" alt="Hybrid exchange: X25519MLKEM768"></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/auth.svg" alt="Default authentication: ML-DSA-65"></a>
   <br>
   <a href="docs/SDK.md"><img src="docs/assets/badges/core-api.svg" alt="Core API v1"></a>
@@ -162,7 +162,9 @@ The complete suite includes real TCP connections, cryptographic conformance chec
 independent Go interoperability, lifecycle tests and installed-package examples.
 Go 1.27.4 is required for the full suite; set `QUANTUMX_GO` if it is outside `PATH`.
 See [verification](docs/VERIFICATION.md) for linting, typing, security scans and
-reproducible build commands.
+reproducible build commands. [Performance measurements](docs/PERFORMANCE.md) and
+[bounded protocol model checks](docs/FORMAL_VERIFICATION.md) document current evidence
+and its limits.
 
 ## License
 

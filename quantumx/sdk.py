@@ -16,7 +16,7 @@ from .policy import CryptoPolicy
 from .provider import Role, TLSProvider
 from .revocation import PersistentRevocations, RevocationAuthority
 from .transport import Limits, State
-from .workers import run_blocking
+from .workers import Workload, run_blocking
 
 CORE_API_VERSION = 1
 
@@ -60,6 +60,7 @@ class RevocationFiles:
                 self.database, FileCheckpoint(Path(self.checkpoint)), capacity=self.capacity
             ),
             budget=budget,
+            workload=Workload.AUTHORITY,
         )
 
 

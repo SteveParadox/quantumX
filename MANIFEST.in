@@ -10,3 +10,6 @@ recursive-include examples *.py
 include uv.lock
 
 recursive-include docs/assets *.png *.svg
+
+recursive-include formal *.tla *.cfg
+include tools/check_models.py

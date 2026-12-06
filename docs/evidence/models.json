@@ -1,0 +1,56 @@
+[
+  {
+    "case": "Session",
+    "passed": true,
+    "expected_counterexample": null,
+    "state_counts": [
+      "4993",
+      "2304"
+    ]
+  },
+  {
+    "case": "Workers",
+    "passed": true,
+    "expected_counterexample": null,
+    "state_counts": [
+      "601",
+      "125"
+    ]
+  },
+  {
+    "case": "Session-UnsafeAuth",
+    "passed": true,
+    "expected_counterexample": "Authentication",
+    "state_counts": [
+      "4",
+      "4"
+    ]
+  },
+  {
+    "case": "Session-UnsafeReplay",
+    "passed": true,
+    "expected_counterexample": "Replay",
+    "state_counts": [
+      "56",
+      "38"
+    ]
+  },
+  {
+    "case": "Session-UnsafeRevive",
+    "passed": true,
+    "expected_counterexample": "TerminalSticky",
+    "state_counts": [
+      "10",
+      "10"
+    ]
+  },
+  {
+    "case": "Workers-UnsafeRelease",
+    "passed": true,
+    "expected_counterexample": "Accounting",
+    "state_counts": [
+      "8",
+      "8"
+    ]
+  }
+]

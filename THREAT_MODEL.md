@@ -23,7 +23,7 @@ trusted. Arbitrary code/process-memory compromise is outside this boundary.
 | Shutdown/read scheduling race | Read lock plus bounded completed-ciphertext/EOF handoff to shutdown | Requires the documented cooperative asyncio reader contract; arbitrary custom readers are trusted extensions |
 | Concurrent lifecycle failures | Single close owner, shielded waiters, fail-closed terminal states and deterministic ownership | No sharing sessions across loops/threads; no rollback of application side effects |
 | Cross-process revocation | Persistent peer authority and off-loop vault/peer checks for idle/active sessions; monotonic lease | Default1s/max5s under event-loop progress; not instantaneous business authorization |
-| Slow/failed storage | Bounded daemon workers, lease expiry, no queue, resource admission | Exhausting16 workers can deny unrelated validation; no forced thread termination |
+| Slow/failed storage | Isolated bounded worker lanes, bounded queues, lease expiry, resource admission | Authority-lane exhaustion can deny other validation; no forced thread termination |
 | Resource exhaustion | Admission/token limits, buffers/frames/traffic/counter/worker/state caps | No universal DDoS/fairness guarantee; OS/network isolation remains necessary |
 | Blocked/failing log sink | Separate single daemon dispatcher,64-summary queue, one pending summary per object, fixed counters/drop visibility | Best effort; stuck sink can suppress subsequent logs; no durable audit guarantee; trusted clock/native GIL limitations |
 | Clock/restart/backup failures | Durable accepted-time highwater, fixed retention policy, checkpoint consistency and tombstones | Trusted clock/current independent checkpoint; co-rollback/selective restores and vault metadata rollback remain excluded |
@@ -86,7 +86,7 @@ soak/churn/fuzz tests do not establish production capacity, fairness, side-chann
 provider memory safety or immunity to denial of service.
 
 External independent cryptographic review, broader provider/platform/network testing
-and operational validation remain outstanding. No formal verification, FIPS validation,
+and operational validation remain outstanding. No full implementation or cryptographic proof, FIPS validation,
 production certification, secure zeroization, hardware custody or endpoint-malware
 protection is claimed. Current and historical evidence are separated in
 [verification](docs/VERIFICATION.md) and the [findings register](SECURITY_AUDIT.md).
@@ -99,3 +99,11 @@ authority backends are trusted dependencies. SDK scopes cannot repair malicious
 application handlers, establish trust from a network address or guarantee transaction
 completion. Reusable clients are event-loop scoped; each connection retains fresh TLS
 state. See [the SDK contract](docs/SDK.md) for cancellation and deadline semantics.
+
+## Model assumptions
+
+Finite TLA+/TLC checks cover abstract session isolation, authentication guards,
+directional replay counters, terminal-state stickiness and retained worker admission.
+Authentic TLS records, trusted identity configuration and fair eventual termination
+are assumptions. See [model scope and limitations](docs/FORMAL_VERIFICATION.md);
+these results do not remove storage recovery, GIL, scheduling or external-review risks.

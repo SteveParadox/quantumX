@@ -143,9 +143,11 @@ class TLSProvider:
 
     @classmethod
     async def create_async(cls, *, budget: float = 10, **configuration: Any) -> Self:
-        from .workers import run_blocking
+        from .workers import Workload, run_blocking
 
-        return await run_blocking(lambda: cls(**configuration), budget=budget)
+        return await run_blocking(
+            lambda: cls(**configuration), budget=budget, workload=Workload.HANDSHAKE
+        )
 
     def new_connection(self) -> SSL.Connection:
         self.check_active()
@@ -218,8 +220,17 @@ class TLSProvider:
 
         return subscribe(spki_pin(self.local_certificate), callback)
 
+    def authenticate(self, connection: SSL.Connection) -> tuple[PeerIdentity, NegotiatedSecurity]:
+        """Validate this connection once and return its identity/security snapshot atomically."""
+        identity = self.verify(connection)
+        return identity, self._negotiated_security(connection)
+
     def security(self, connection: SSL.Connection) -> NegotiatedSecurity:
+        # Standalone callers still receive full authentication; no unverified cache exists.
         self.verify(connection)
+        return self._negotiated_security(connection)
+
+    def _negotiated_security(self, connection: SSL.Connection) -> NegotiatedSecurity:
         group, cipher = connection.get_group_name(), connection.get_cipher_name()
         if group is None or cipher is None:
             raise AuthenticationError("Negotiated TLS parameters are unavailable")

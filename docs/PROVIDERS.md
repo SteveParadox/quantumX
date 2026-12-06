@@ -136,6 +136,16 @@ synchronous/process-local or signature-only descriptions for these paths. Matchi
 rollback of both DB and checkpoint, selective table restoration, privileged edits,
 instantaneous global revocation, arbitrary worker termination and automatic lost-history
 reconstruction are not provided. Vault metadata remains an administrative trust boundary.
-Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+Workload lanes isolate storage pressure from live validation. Authority-lane
+saturation can still deny unrelated validation; overload fails closed. File checkpoints
 require independent operational protection; no hardware/distributed authority or TUF
 implementation is claimed. The implementation remains experimental.
+
+## Performance and finite-state assurance follow-up
+
+Peer identity and negotiated properties now share one connection-specific verification;
+no reusable trust-proof cache is introduced. Storage, handshake and live authority work
+use separately bounded reusable pools. Single-chunk plaintext avoids accumulation copies
+while public read freshness guards remain mandatory. See [measured trade-offs](PERFORMANCE.md)
+and [finite TLA+ checks](FORMAL_VERIFICATION.md). External review and implementation
+refinement proofs remain outstanding; hosted CI status is reported separately.
