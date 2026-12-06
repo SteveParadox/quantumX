@@ -1,3 +1,5 @@
+> Current follow-up: [PR5 review and R4-001..003 matrix](docs/PR5_REVIEW.md). Earlier stage registers and case counts below retain their historical scope.
+
 # Security findings register
 
 Updated 2026-12-05. Classification: **experimental**; no independent cryptographic
@@ -93,3 +95,17 @@ reconstruction are not provided. Vault metadata remains an administrative trust 
 Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
 require independent operational protection; no hardware/distributed authority or TUF
 implementation is claimed. The implementation remains experimental.
+
+## PR5 follow-up: current corrections
+
+QX-R4-001 preserves consumed encrypted reads/EOF across shutdown ownership transfer;
+all shutdown read phases share the wire budget. QX-R4-002 moves sink invocation to
+a separate bounded daemon dispatcher, contains clock/sink failures and exposes fixed
+drop counters. QX-R4-003 replaces obsolete active architecture/threat/security statements
+and indexes historical evidence separately. Additional telemetry-clock admission and
+first-phase wire-budget regressions are included. See docs/PR5_REVIEW.md for source
+references, negative controls, final verification and exact limits.
+
+Mandatory hybrid TLS, independent peer identity, authority leases and checkpoint
+contracts remain unchanged. No broader certification, native preemption or durable
+log-delivery guarantee is added.

@@ -1,3 +1,5 @@
+> Historical source snapshot; see [current verification](VERIFICATION.md) and [PR5 follow-up](PR5_REVIEW.md). Its case counts and fingerprints are not evidence for later revisions.
+
 # High-stage verification evidence (historical)
 
 Current lifecycle corrections and combined results are in

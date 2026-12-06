@@ -1,3 +1,5 @@
+> Historical source snapshot; see [current verification](VERIFICATION.md) and [PR5 follow-up](PR5_REVIEW.md). Its case counts and fingerprints are not evidence for later revisions.
+
 # Authoritative-state verification
 
 Date2026-12-05. Baseline main b1da9263809c12efc29aa7ae7a647768295e9603.

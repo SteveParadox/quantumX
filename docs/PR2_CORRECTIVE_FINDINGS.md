@@ -1,3 +1,5 @@
+> Historical findings snapshot. Current authoritative-state dispositions are in [AUTHORITATIVE_FINDINGS.md](AUTHORITATIVE_FINDINGS.md); shutdown/telemetry/documentation corrections are in [PR5_REVIEW.md](PR5_REVIEW.md).
+
 # PR #2 corrective findings register
 
 Reviewed 2026-12-05 against main 1bb4893aaf4029672a0ac95378168337ec0ec2d3.

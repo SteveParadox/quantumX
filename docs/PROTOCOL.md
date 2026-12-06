@@ -211,3 +211,18 @@ reconstruction are not provided. Vault metadata remains an administrative trust 
 Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
 require independent operational protection; no hardware/distributed authority or TUF
 implementation is claimed. The implementation remains experimental.
+
+## Read ownership and telemetry corrections
+
+A completed network read is retained in one stream-owned ciphertext slot (at most
+16KiB) even if termination/cancellation wins the pending operation race. The read
+lock does not transfer until that handoff is complete. Shutdown consumes retained
+ciphertext or EOF before another socket read; EOF is never authenticated closure.
+Both TLS shutdown phases share the configured receive-wire budget.
+
+Telemetry flush submits best-effort aggregate work; it does not synchronously emit
+or guarantee delivery. One daemon logging worker and64 queued summaries are separate
+from the16 security workers. Counter snapshots/drop/failure counts remain available;
+blocked/failing sinks cannot make connection cleanup wait. Custom clocks must still
+be nonblocking; bad/throwing readings drop logging opportunities without changing
+protocol state. See [current review](PR5_REVIEW.md).

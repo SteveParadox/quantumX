@@ -1,3 +1,5 @@
+> Historical findings snapshot. Current authoritative-state dispositions are in [AUTHORITATIVE_FINDINGS.md](AUTHORITATIVE_FINDINGS.md); shutdown/telemetry/documentation corrections are in [PR5_REVIEW.md](PR5_REVIEW.md).
+
 # Post-merge lifecycle findings register
 
 Date: 2026-12-05. Branch: security/post-merge-lifecycle-hardening.

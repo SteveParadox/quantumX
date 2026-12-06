@@ -21,8 +21,9 @@ OpenSSL >=3.5 and successful verification of actual negotiated properties.
 CryptoPolicy is frozen and locally selected, version 1/revision 2026-12-05. Unknown
 versions/revisions/types or unsupported requirements fail validation. Provider
 capabilities report required policy and actual backend, not unconditional availability.
-Session.security records verified group/cipher/protocol/authentication/policy/backend;
-only these non-sensitive properties enter establishment telemetry. Policy changes
+Session.security exposes verified group/cipher/protocol/authentication/policy/backend.
+Built-in aggregate telemetry emits fixed event counters, not per-connection policy
+values or identities. Policy changes
 require a new provider and connection; active sessions do not silently change profile.
 
 OpenSSL implements X25519, ML-KEM, hybrid combining, TLS HKDF/Finished, independent

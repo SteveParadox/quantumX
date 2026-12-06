@@ -10,12 +10,11 @@ requires ML-DSA-65 endpoint keys and an ML-DSA-65 verified certificate chain.
 Classical authentication requires an explicit compatibility policy. Hybrid key
 establishment remains mandatory under both policies.
 
-This branch builds on merged [critical remediation PR #1](https://github.com/SteveParadox/quantumX/pull/1),
-main commit c6bcc83d64a35fcc018632c22ca6197087a26414. See the
-[19-finding remediation matrix](docs/HIGH_SEVERITY_REMEDIATION.md) for evidence and blockers.
-The phase is not declared complete: initiating TLS KeyUpdate is unavailable through
-the binding; strict PQ TLS interoperability with Go is incompatible; hosted CI has
-failed before executing steps. No fallback conceals these limitations.
+The provider-owned TLS architecture builds on merged critical/high/lifecycle remediation.
+Current implementation and evidence are described in [architecture](ARCHITECTURE.md),
+[verification](docs/VERIFICATION.md) and the [PR5 follow-up register](docs/PR5_REVIEW.md).
+Initiating TLS KeyUpdate and strict-PQ Go certificate compatibility remain unsupported;
+no weaker fallback conceals those limitations.
 
 ## Architecture and assurance at a glance
 
@@ -34,7 +33,11 @@ flowchart TD
 
 OpenSSL owns cryptographic protocol operations; application framing, admission and durable replay are separate boundaries. Strict PQ authentication trades interoperability for explicit algorithm assurance. Local SQLite reservations are not distributed exactly-once delivery.
 
-**Recorded evidence:** the [high-stage verification report](docs/HIGH_VERIFICATION.md) documents a local 146-test run, one million parser fuzz executions and a 60-second concurrent loopback soak. These are historical measurements in the stated environment, not results of the current documentation edit. Hosted CI startup failure, strict Go PQ TLS interoperability and binding-level KeyUpdate limitations remain explicitly documented.
+**Recorded evidence:** [current local checks](docs/PR5_REVIEW.md) cover actual crypto,
+independent interoperability, concurrent shutdown, blocked log sinks, parser fuzzing
+and bounded churn. [Historical reports](docs/VERIFICATION.md#historical-evidence) are
+scoped to their original source snapshots. Tests do not establish production capacity,
+external security approval or formal certification.
 
 **Benchmark extension:** use the pinned verification environment and existing soak command below; record handshake p50/p95/p99, message throughput, peak RSS, concurrency and admission rejections with fixed payloads and durations. Report classical-compatibility and strict PQ authentication separately. Retain raw output and commit identity. Line coverage, external security review and production deployment certification are not established by the recorded fuzz coverage.
 
@@ -129,18 +132,20 @@ There is no executable legacy, plaintext or classical-only key-exchange fallback
 The v2 API/wire break is intentional. Hardware custody, automatic PKI renewal/OCSP,
 distributed exactly-once delivery and post-compromise security are not implemented.
 
-## Post-merge lifecycle corrections
+## Lifecycle and telemetry
 
-The separate corrective branch adds deterministic accepted-socket ownership, atomic
-shared close operations, bounded forced server shutdown, reciprocal TLS closure,
-rate-limited security telemetry and Linux/procfs credential loading. See the
-[R-001..R-009 findings/evidence](docs/POST_MERGE_FINDINGS.md). It builds on merged
-high-severity PR #2 and preserves its cryptographic policies. GitHub's account billing
-lock prevents hosted execution. The owner requested merging after local review;
-this does not establish hosted verification. R-009 stays open until the full matrix
-runs successfully. The implementation remains experimental. See the [joint PR review](docs/PR_REVIEW.md).
+Accepted sockets have synchronous ownership and deterministic cleanup. Graceful session
+closure requires reciprocal authenticated TLS alerts and preserves encrypted input
+consumed by a racing read. Administrative server shutdown forcibly invalidates owned
+sessions within its cooperative deadline; it does not prove business completion.
 
-## Authoritative state in0.5.0
+Fixed counters and interval-limited summaries feed a separate bounded logging worker.
+Sink failure or blocking cannot consume security-worker slots or make shutdown wait.
+Summary delivery is best effort: overload/coalescing is counted and a permanently stuck
+sink can suppress later logs. Custom clocks/native plugins remain trusted dependencies;
+Python cannot forcibly terminate arbitrary GIL-blocking code.
+
+## Authoritative state in 0.5.0
 
 Live credential checks run off-loop with bounded1-second default authority leases,
 including idle cross-process revocation checks. TLS requires an explicitly configured

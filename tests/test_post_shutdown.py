@@ -103,6 +103,7 @@ def test_r006_logging_failure_does_not_prevent_real_admission_rejection(endpoint
                 assert await asyncio.wait_for(reader.read(1), 0.5) == b""
                 writer.close()
                 await writer.wait_closed()
+            assert await asyncio.to_thread(metrics._idle.wait, 1)
             assert metrics.counters["rejected"] == 30
             assert metrics.counters["logging_failed"] >= 1
             assert server.health["owned_transports"] == 1

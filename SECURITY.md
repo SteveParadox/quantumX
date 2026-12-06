@@ -38,7 +38,8 @@ automatic OCSP/CRL retrieval; trust-store/CRL updates require controlled replace
 ApplicationChannel durably reserves scoped IDs before dispatch. Retention covers
 accepted message expiry plus configured skew; expired wire messages cannot re-enter.
 This is not indefinite business-ID deduplication, exactly-once execution or rollback
-of committed handler effects. Database loss/rollback invalidates restart guarantees.
+of committed handler effects. Database loss or checkpoint mismatch fails closed. Matching rollback of both database
+and checkpoint, selective table restores and privileged rewriting are not detected.
 Maintain one authoritative shared local replay store for the intended service scope.
 
 Never enable key logging or log payloads, private keys, shared/traffic secrets,
@@ -53,7 +54,8 @@ commit, impact and a minimal reproduction without real credentials. Coordinate
 public disclosure and remediation; no response-time SLA or bug bounty is promised.
 
 [The register](SECURITY_AUDIT.md) distinguishes resolved defects, unsupported features
-and assurance blockers. PR #1 is merged; this phase is proposed separately above that verified baseline.
+and assurance limits. The implemented runtime is the 0.5.0/v3 foundation; historical
+reports identify the source snapshot to which each measurement applies.
 External independent review and broader platform/network validation remain release gates.
 
 Post-merge lifecycle corrections and evidence are in
@@ -62,36 +64,34 @@ supported Linux/procfs backend; Windows ACL equivalence is not claimed. Graceful
 requires reciprocal authenticated alerts; administrative server stop invalidates all
 owned sessions and is forced cleanup. Asyncio cancellation cannot kill arbitrary code.
 
-Hosted CI currently cannot start because GitHub visibly reports an account billing
-lock. The owner must resolve that lock and rerun the full matrix. No hosted success,
-financial-account modification or removal of mandatory checks is claimed.
 
-Joint PR review (2026-12-05): see [review evidence](docs/PR_REVIEW.md) for
-startup ownership, lifecycle visibility, queue-independent shared termination and
-exception-contained revocation notifications. The combined suite passes213 tests
-on each supported local Python3.12/3.13/3.14 runtime. Earlier test counts are historical.
-The account billing lock still blocks hosted verification; merging at the owner's
-request does not resolve R-009 or imply production certification. Linux/procfs,
-responsive trusted storage, cooperative scheduling and nonblocking callbacks remain
-assumptions; arbitrary worker termination and cross-process instantaneous revocation
-are not implemented. quantumX remains experimental.
+## Current operational boundaries
 
-## Authoritative-state correction in0.5.0
+Live validation runs in bounded daemon workers, including idle cross-process checks.
+The fast guard checks monotonic freshness plus cached local/peer expiry without storage
+I/O. The default credential lease is 1s/max5s. Storage outages and worker saturation fail
+closed; deadlines still require a responsive event loop.
 
-The earlier reports describe their historical source snapshots. Current live
-validation uses bounded daemon workers, nonblocking fast guards and monotonic
-authority leases (default1s, maximum5s), including idle cross-process invalidation.
-TLS requires explicit durable peer RevocationAuthority. Checkpointed peer/replay/
-deployment stores open without creating missing history and enforce fixed policy.
-Raw verify_manifest authenticates artifacts; DeploymentGate is required for current
-local deployment authorization. No TLS primitive, key schedule or v3 wire changes.
+Telemetry keeps fixed saturating counters and submits interval-limited/coalesced summaries
+to a separate daemon worker, with at most 64 queued plus one active summary. Each object
+has one pending summary; dropped opportunities and sink failures are counted. flush is
+nonblocking submission, not delivery. A stuck sink cannot consume security-worker slots
+or make shutdown wait; arbitrary native/GIL-blocking code is not forcibly preemptible.
+Custom clocks must be nonblocking; invalid/throwing readings drop a log opportunity
+without changing admission or cleanup. No durable audit-log guarantee is provided.
 
-The [state/recovery contracts](docs/AUTHORITATIVE_STATE.md), [five-finding register](docs/AUTHORITATIVE_FINDINGS.md)
-and [current local verification](docs/AUTHORITATIVE_VERIFICATION.md) supersede older
-synchronous/process-local or signature-only descriptions for these paths. Matching
-rollback of both DB and checkpoint, selective table restoration, privileged edits,
-instantaneous global revocation, arbitrary worker termination and automatic lost-history
-reconstruction are not provided. Vault metadata remains an administrative trust boundary.
-Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
-require independent operational protection; no hardware/distributed authority or TUF
-implementation is claimed. The implementation remains experimental.
+TLS shutdown retains completed encrypted reads across cancellation/ownership transfer.
+EOF remains abnormal, shutdown wire budgets cover all phases, and unreceived application
+data cannot be silently called successful completion.
+
+The [authority/recovery contract](docs/AUTHORITATIVE_STATE.md), [current verification](docs/VERIFICATION.md)
+and [PR5 follow-up register](docs/PR5_REVIEW.md) describe scope, migration and remaining
+limits. Checkpoints must be independently protected outside database restoration. Vault
+metadata must not be restored to an earlier ACTIVE state. Current deployment permission
+requires DeploymentGate and separately administered policy; signature verification alone
+is insufficient. There is no automatic reset, plaintext fallback or weak authentication
+profile selected by failure handling. Local success is not hosted/external certification.
+
+Python logging's own interpreter-exit hooks or handler locks may still block process
+exit. Bounded Server.close does not promise bounded interpreter termination; use a
+supervisor/separate logging process when that stronger guarantee is required.

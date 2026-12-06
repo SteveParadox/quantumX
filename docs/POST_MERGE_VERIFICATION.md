@@ -1,3 +1,5 @@
+> Historical source snapshot; see [current verification](VERIFICATION.md) and [PR5 follow-up](PR5_REVIEW.md). Its case counts and fingerprints are not evidence for later revisions.
+
 # Post-merge verification evidence
 
 Date2026-12-05. Final base main 1bb4893aaf4029672a0ac95378168337ec0ec2d3, including

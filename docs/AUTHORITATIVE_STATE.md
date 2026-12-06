@@ -189,3 +189,13 @@ This local control is not TUF compliance. Network update distribution, threshold
 roles, delegated/rotating update keys and richer freeze/mix-and-match protection should
 use a reviewed update system such as [TUF](https://theupdateframework.github.io/specification/latest/).
 No new cryptographic primitive or composite signature format was introduced.
+
+## Telemetry and shutdown follow-up
+
+The current read/close handoff and bounded logging dispatcher are specified in
+[ARCHITECTURE.md](../ARCHITECTURE.md) and reviewed in [PR5_REVIEW.md](PR5_REVIEW.md).
+Logging is separate from the16 security workers, has a64-summary queue plus one
+active job and never waits for a sink during admission or shutdown. Dropped/coalesced
+summaries remain visible in fixed counters. Clock failures are contained; a configured
+clock must still be nonblocking. No thread/process preemption or durable audit delivery
+is promised. A completed encrypted read survives ownership transfer to TLS shutdown.

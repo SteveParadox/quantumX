@@ -1,3 +1,16 @@
+# Adversarial review index
+
+The current PR5 follow-up review, confirmed read/logging races, corrected paths and
+limits are in [PR5_REVIEW.md](PR5_REVIEW.md). This was a separate same-agent review,
+not external independent cryptographic approval. Current architecture is in
+[ARCHITECTURE.md](../ARCHITECTURE.md); measurements are in [VERIFICATION.md](VERIFICATION.md).
+
+The material below is a chronological historical review record. References to next-I/O
+revocation, synchronous logging assumptions or earlier case counts describe those older
+source snapshots, not the current implementation.
+
+---
+
 # Separate adversarial implementation pass
 
 Reviewer: implementation agent, after the initial replacement and end-to-end tests.
