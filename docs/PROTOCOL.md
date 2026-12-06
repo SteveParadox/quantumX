@@ -226,3 +226,10 @@ from the16 security workers. Counter snapshots/drop/failure counts remain availa
 blocked/failing sinks cannot make connection cleanup wait. Custom clocks must still
 be nonblocking; bad/throwing readings drop logging opportunities without changing
 protocol state. See [current review](PR5_REVIEW.md).
+
+## SDK integration
+
+Package 0.6.0 Core API v1 is additive and changes no quantumx/3 wire bytes. Managed
+client/server scopes delegate establishment and framing to the same provider/session
+implementation. Local API compatibility does not imply remote policy attestation.
+See [SDK.md](SDK.md) for the application ownership contract.

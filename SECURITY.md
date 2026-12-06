@@ -95,3 +95,10 @@ profile selected by failure handling. Local success is not hosted/external certi
 Python logging's own interpreter-exit hooks or handler locks may still block process
 exit. Bounded Server.close does not promise bounded interpreter termination; use a
 supervisor/separate logging process when that stronger guarantee is required.
+
+## SDK compatibility and assurance
+
+Core API v1 (0.6.x) provides a documented application integration contract; it is not
+a production-security or certification claim. SDK configuration retains mandatory
+hybrid TLS, independently configured trust and durable revocation. API migrations
+and ownership are described in [docs/SDK.md](docs/SDK.md).

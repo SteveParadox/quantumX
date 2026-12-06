@@ -203,6 +203,10 @@ class TLSStream:
                 raise StateError("TLS operation interrupted by termination")
             result = await pending
             self._connection(closing=closing)
+        except TimeoutError:
+            raise  # Preserve deadline classification (TimeoutError is also an OSError).
+        except OSError:
+            raise TransportError("TLS network operation failed") from None
         finally:
             tasks = (pending,) if ended is None else (pending, ended)
             for task in tasks:

@@ -1,0 +1,146 @@
+{
+  "date": "2026-12-06",
+  "base": "a2f3f167fb6a16277999a7e4273742dade6b583f",
+  "package": "0.6.0",
+  "core_api": 1,
+  "verification": "local; hosted CI not established",
+  "python_versions": [
+    "3.12.16",
+    "3.13.5",
+    "3.14.10"
+  ],
+  "dependencies": {
+    "pyOpenSSL": "26.5.1",
+    "cryptography": "51.0.1"
+  },
+  "openssl": "OpenSSL 4.1.1 1 Dec 2026",
+  "source_sha256": {
+    "quantumx/sdk.py": "0007b37331387d97991e37de00bf30a4b2c2d6a456f45990a7925846d95035ec",
+    "quantumx/core.py": "9969038bfff1b20ac7c976c7af3912de61085d2938fc56e199626675043e2a92",
+    "quantumx/infrastructure.py": "917ddc454b45fec9ed424f4a2cc4748fb5e48bbcd69e766bcf21a2b1a85b6f15",
+    "quantumx/transport.py": "6eb6032b4b15e2440ff4f233922481474e64daa55bc87bcb5a4bf30df86317d0",
+    "quantumx/__init__.py": "a0ffe28421462f414b70e76226db3c485d4c52cf941f8470fddbe839470dc8e4",
+    "quantumx/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "demo.py": "b9ab570c32e60f9b6ce4a34a581dbe80fafdde9ed99020ed19af37f4cc2b668c",
+    "pyproject.toml": "df5d80f41162a1740a02ec9c08985cff64072c5410352f72b16f1e4f5985b42c",
+    "uv.lock": "2b2dfa6d7cd7f0595ed3b691183139a8ea49452b345770efc068ef31f8177153",
+    "tests/test_sdk.py": "f6b8c59e88f8a3d87222bba531132001610a0d8255ff6abc5d50971f2206a1fe",
+    "tests/fixtures/core-api-v1.json": "a82dafbcae760584b55bea05c192643e7d4623f6e9014fda8553e7c2afe44444",
+    "tests/test_high_examples.py": "1dd07939accf08f57f0b5346ffe7f7afdd7b8d28a116cd3da4f27b15868ee4c1"
+  },
+  "tests": {
+    "312": {
+      "tests": "284",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "9.709"
+    },
+    "313": {
+      "tests": "284",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "9.837"
+    },
+    "314": {
+      "tests": "284",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "9.661"
+    }
+  },
+  "sdk_cases": [
+    "test_core_v1_roundtrip_fresh_sessions_and_loop_ownership",
+    "test_sdk_body_cancellation_invalidates_owned_session",
+    "test_sdk_failed_session_cannot_look_like_successful_context_exit",
+    "test_sdk_concurrent_connections_share_only_provider_configuration",
+    "test_sdk_identity_failure_is_not_retried_or_weakened",
+    "test_sdk_authority_files_do_not_bootstrap_missing_history",
+    "test_sdk_connection_deadline_covers_stalled_real_peer",
+    "test_sdk_rejects_invalid_endpoints_without_io[-1]",
+    "test_sdk_rejects_invalid_endpoints_without_io[bad host-1]",
+    "test_sdk_rejects_invalid_endpoints_without_io[a\\x00b-1]",
+    "test_sdk_rejects_invalid_endpoints_without_io[localhost-0]",
+    "test_sdk_rejects_invalid_endpoints_without_io[localhost-True]",
+    "test_sdk_rejects_invalid_endpoints_without_io[localhost-65536]",
+    "test_sdk_rejects_unvalidated_security_configuration",
+    "test_core_v1_compatibility_contract",
+    "test_sdk_documented_echo_runs_over_authenticated_tcp",
+    "test_sdk_provider_deadline_validation_precedes_io[True]",
+    "test_sdk_provider_deadline_validation_precedes_io[0]",
+    "test_sdk_provider_deadline_validation_precedes_io[-1]",
+    "test_sdk_provider_deadline_validation_precedes_io[inf]",
+    "test_sdk_provider_deadline_validation_precedes_io[nan]",
+    "test_sdk_provider_deadline_validation_precedes_io[3601]",
+    "test_sdk_network_reset_has_sanitized_transport_error[send]",
+    "test_sdk_network_reset_has_sanitized_transport_error[receive]"
+  ],
+  "fuzz_runs": 1000000,
+  "churn": {
+    "seconds": 30.029,
+    "completed_connections": 2896,
+    "peak_owned_connections": 4,
+    "configured_connection_cap": 8,
+    "peak_sampled_asyncio_tasks": 32,
+    "baseline_fds": 7,
+    "final_fds": 7,
+    "remaining_owned": 0,
+    "remaining_connection_tasks": 0,
+    "peak_process_rss_kib": 46332,
+    "scope": "isolated Linux loopback, four concurrent fresh hybrid TLS sessions; no production capacity claim"
+  },
+  "checks": [
+    "ruff",
+    "ruff format",
+    "bandit",
+    "go vet",
+    "gofmt",
+    "actionlint",
+    "gitleaks",
+    "pip-audit locked dev/fuzz dependencies"
+  ],
+  "soak": {
+    "duration_seconds": 60.005,
+    "concurrent_connections": 4,
+    "round_trips": 110486,
+    "payload_bytes": 1024,
+    "peak_process_rss_kib": 45312,
+    "slow_connection_flood": {
+      "attempted": 100,
+      "observed": {
+        "active": 0,
+        "owned_transports": 0,
+        "unresponsive_tasks": 0,
+        "pending_handlers": 0,
+        "startup_pending": false,
+        "counters": {
+          "authority_failed": 0,
+          "admitted": 4,
+          "rejected": 14,
+          "handshake_failed": 4,
+          "connection_failed": 0,
+          "capacity": 0,
+          "task_failed": 0,
+          "established": 0,
+          "terminated": 8,
+          "forced_shutdown": 0,
+          "unresponsive": 0,
+          "revocation_notification_failed": 0,
+          "logging_failed": 0,
+          "logging_dropped": 0
+        },
+        "handshaking": 0,
+        "accepted": 4,
+        "rejected": 14,
+        "source_records": 1,
+        "peak_sampled_active": 2,
+        "peak_sampled_handshaking": 2
+      },
+      "cleanup_active": 0
+    },
+    "errors": 0,
+    "scope": "isolated Linux loopback; no production capacity claim"
+  }
+}

@@ -122,3 +122,13 @@ remains inert text excluded from installed artifacts.
 Python logging's own interpreter-exit hooks or handler locks may still block process
 exit. Bounded Server.close does not promise bounded interpreter termination; use a
 supervisor/separate logging process when that stronger guarantee is required.
+
+## Developer SDK boundary (0.6.0)
+
+`quantumx.core` defines Core API v1 over the existing transport/session architecture.
+Frozen TLS/client/server configuration validates policy and identity inputs. `Client`
+caches provider configuration per event loop, creates fresh sessions and owns them
+through async scopes; `serve` owns listener startup and administrative shutdown.
+`quantumx.infrastructure` exposes advanced custody, replay, state, telemetry and
+deployment adapters explicitly. No cryptographic protocol or framing is duplicated.
+See [the SDK contract](docs/SDK.md) for compatibility, deadlines and ownership.

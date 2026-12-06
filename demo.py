@@ -9,19 +9,18 @@ from pathlib import Path
 
 from OpenSSL import SSL
 
-from quantumx import (
+from quantumx.core import (
+    Client,
+    ClientConfig,
     CryptoPolicy,
-    FileCheckpoint,
     PEMKeyStore,
-    PersistentRevocations,
     PinnedPeer,
-    Role,
-    Server,
-    TLSProvider,
-    connect,
+    RevocationFiles,
+    ServerConfig,
+    TLSConfig,
+    serve,
 )
 from quantumx.errors import ConfigurationError, QuantumXError
-from quantumx.workers import run_blocking
 
 
 def password_input(descriptor):
@@ -43,16 +42,11 @@ def password_input(descriptor):
 
 
 async def main(args):
-    revocations = await run_blocking(
-        lambda: PersistentRevocations(args.revocation_state, FileCheckpoint(args.checkpoint)),
-        budget=5,
-    )
-    provider = await TLSProvider.create_async(
-        revocations=revocations,
-        role=Role(args.role),
-        keys=PEMKeyStore(args.cert, args.key, password_input(args.password_fd)),
+    tls = TLSConfig(
+        credentials=PEMKeyStore(args.cert, args.key, password_input(args.password_fd)),
         trust_roots=args.ca,
         peer=PinnedPeer(args.peer_name, frozenset([args.peer_spki])),
+        revocations=RevocationFiles(args.revocation_state, args.checkpoint),
         policy=(
             CryptoPolicy()
             if args.authentication == "pq-mldsa65"
@@ -60,17 +54,13 @@ async def main(args):
         ),
     )
     if args.role == "client":
-        session = await connect(args.host, args.port, provider)
-        try:
+        client = Client(ClientConfig(args.host, args.port, tls))
+        async with client.session() as session:
             await session.send(args.message.encode())
             reply = await session.receive()
             if reply != args.message.encode():
                 raise QuantumXError("Unexpected echo")
-            print("Authenticated encrypted echo succeeded.")
-            await session.close()
-        finally:
-            if session.state.value != "closed":
-                session.abort()
+        print("Authenticated encrypted echo succeeded.")
     else:
 
         async def handle(session):
@@ -79,12 +69,9 @@ async def main(args):
 
             await session.run(echo)
 
-        server = await Server(provider, handle).start(args.host, args.port)
-        print(f"Listening on configured interface, port {server.port}.", flush=True)
-        try:
+        async with serve(ServerConfig(tls, host=args.host, port=args.port), handle) as server:
+            print(f"Listening on configured interface, port {server.port}.", flush=True)
             await asyncio.Event().wait()
-        finally:
-            await server.close()
 
 
 if __name__ == "__main__":

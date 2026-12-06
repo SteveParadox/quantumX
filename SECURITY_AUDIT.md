@@ -109,3 +109,12 @@ references, negative controls, final verification and exact limits.
 Mandatory hybrid TLS, independent peer identity, authority leases and checkpoint
 contracts remain unchanged. No broader certification, native preemption or durable
 log-delivery guarantee is added.
+
+## SDK surface, 0.6.0
+
+The additive Core API v1 wraps existing authenticated TLS and session ownership.
+It introduces no new cryptographic primitives, wire negotiation or trust bootstrap.
+Actual-endpoint SDK regression coverage includes fresh session separation, concurrent
+configuration reuse, cancellation, identity mismatch, deadlines and failed authority
+startup. See [SDK verification](docs/SDK_VERIFICATION.md). Earlier findings retain
+their documented status; API compatibility is separate from security assurance.
