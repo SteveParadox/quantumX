@@ -69,7 +69,9 @@ def test_duplicate_revocation_does_not_advance_checkpoint(tmp_path):
     authority.check("b" * 64)
 
 
-def test_cross_process_revocation_retries_preserve_unrelated_session(pq_pki, pq_endpoints):
+def test_cross_process_revocation_retries_preserve_unrelated_session(
+    pq_pki, pq_endpoints, monkeypatch
+):
     async def scenario():
         ct, st = configurations(pq_pki, pq_endpoints, files=True)
         replacement = pq_pki.issue("client.test", key=mldsa.MLDSA65PrivateKey.generate())
@@ -77,6 +79,19 @@ def test_cross_process_revocation_retries_preserve_unrelated_session(pq_pki, pq_
         new_pin = spki_pin(replacement.cert)
         st = replace(st, peer=PinnedPeer("client.test", frozenset({old_pin, new_pin})))
         sessions = {}
+        loop = asyncio.get_running_loop()
+        rotated_contended = asyncio.Event()
+        real_check = PersistentRevocations.check_live
+
+        def observe(authority, pin):
+            try:
+                return real_check(authority, pin)
+            except AuthorityContentionError:
+                if pin == new_pin:
+                    loop.call_soon_threadsafe(rotated_contended.set)
+                raise
+
+        monkeypatch.setattr(PersistentRevocations, "check_live", observe)
 
         async def handler(session):
             sessions[session.peer.spki_sha256] = session
@@ -104,6 +119,7 @@ def test_cross_process_revocation_retries_preserve_unrelated_session(pq_pki, pq_
                     try:
                         assert process.stdout is not None and process.stdin is not None
                         assert await asyncio.wait_for(process.stdout.readline(), 3) == b"locked\n"
+                        await asyncio.wait_for(rotated_contended.wait(), 2)
                         await wait_for(
                             lambda: listener.health["counters"]["authority_retry"]
                             > before["authority_retry"]
