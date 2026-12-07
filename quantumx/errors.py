@@ -37,6 +37,10 @@ class AuthorityContentionError(ResourceLimitError):
     """Retryable contention before a read-only authority operation commits anything."""
 
 
+class WorkerAdmissionError(ResourceLimitError):
+    """Worker capacity exhausted before an operation was admitted."""
+
+
 class RevokedIdentityError(AuthenticationError):
     """A positive authoritative revocation decision, not an unavailable authority."""
 
