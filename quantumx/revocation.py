@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from .checkpoint import Checkpoint
-from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
+from .errors import (
+    AuthenticationError,
+    ConfigurationError,
+    ResourceLimitError,
+    RevokedIdentityError,
+)
 from .telemetry import DEFAULT_TELEMETRY, Event
 
 
@@ -40,7 +45,7 @@ class Revocations:
     def check(self, pin: str):
         with self._lock:
             if pin in self._revoked:
-                raise AuthenticationError("Identity was revoked")
+                raise RevokedIdentityError("Identity was revoked")
 
     def revoke(self, pin: str):
         if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
@@ -113,11 +118,19 @@ class PersistentRevocations:
         return cls(path, checkpoint, capacity=capacity, create=True)
 
     def check(self, pin):
+        self._check(pin, lock_timeout=0.2)
+
+    def check_live(self, pin):
+        # A live monitor retries outside the worker pool, under its original lease.
+        # Ordinary synchronous/handshake checks retain the existing lock budget.
+        self._check(pin, lock_timeout=0.01)
+
+    def _check(self, pin, *, lock_timeout):
         if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
             raise ConfigurationError("Invalid revocation identity")
-        with self._state.transaction() as db:
+        with self._state.transaction(lock_timeout=lock_timeout) as db:
             if db.execute("SELECT 1 FROM revoked WHERE pin=?", (pin,)).fetchone():
-                raise AuthenticationError("Identity was revoked")
+                raise RevokedIdentityError("Identity was revoked")
 
     def check_local(self, pin):
         self._notifications.check(pin)
@@ -125,7 +138,7 @@ class PersistentRevocations:
     def revoke(self, pin):
         if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
             raise ConfigurationError("Invalid revocation identity")
-        with self._state.transaction(write=True) as db:
+        with self._state.transaction(write=True, advance_if_unchanged=False) as db:
             exists = db.execute("SELECT 1 FROM revoked WHERE pin=?", (pin,)).fetchone()
             if (
                 not exists
