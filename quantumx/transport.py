@@ -13,14 +13,17 @@ from OpenSSL import SSL
 
 from .errors import (
     AuthenticationError,
+    AuthorityContentionError,
     ConfigurationError,
     ResourceLimitError,
+    RevokedIdentityError,
     StateError,
     TransportError,
 )
 from .identity import PeerIdentity
 from .policy import NegotiatedSecurity
 from .provider import CryptographicProvider, Role
+from .revocation import PersistentRevocations
 from .telemetry import DEFAULT_TELEMETRY, Event, SecurityTelemetry
 from .workers import Workload, run_blocking
 
@@ -279,26 +282,43 @@ class TLSStream:
             if monotonic() - self._start >= self.limits.max_lifetime:
                 raise ResourceLimitError("Connection lifetime exhausted")
             if asyncio.get_running_loop().time() >= self._validated_until:
+                self._authority_expired()
                 raise AuthenticationError("Authoritative credential lease expired")
             self._provider.revocations.check_local(self._peer.spki_sha256)
             if time.time() >= min(self._peer.expires_at, self._credential_expiration):
                 raise AuthenticationError("Authenticated credential expired")
+        except RevokedIdentityError:
+            self._authority_failure(Event.IDENTITY_REVOKED)
+            raise
         except BaseException:
             self.abort()
             raise
 
     async def _refresh_authority(self):
-        # One in-flight refresh per connection. Its age starts before storage work.
+        # A retry never resets the attempt age or extends the previous valid lease.
         async with self._refresh_lock:
             self._connection()
             loop = asyncio.get_running_loop()
             started = loop.time()
             peer = self._peer
+            live = self._authority_handle is not None
+            lease_deadline = started + self.limits.credential_lease
+            attempt_deadline = started + min(
+                self.limits.authentication_timeout, self.limits.credential_lease / 3
+            )
+            if live:
+                attempt_deadline = min(attempt_deadline, self._validated_until)
+            authority = self._provider.revocations
 
             def validate():
                 self._provider.check_active()
                 if peer is not None:
-                    self._provider.revocations.check(peer.spki_sha256)
+                    # Preserve custom authority/subclass check semantics. The built-in
+                    # local backend can release worker slots between short read attempts.
+                    if live and type(authority) is PersistentRevocations:
+                        authority.check_live(peer.spki_sha256)
+                    else:
+                        authority.check(peer.spki_sha256)
                 expiration = self._provider.credential_expiration
                 if (
                     type(expiration) not in (int, float)
@@ -308,21 +328,37 @@ class TLSStream:
                     raise AuthenticationError("Authoritative credential expiration is invalid")
                 return expiration
 
-            expiration = await run_blocking(
-                validate,
-                budget=min(self.limits.authentication_timeout, self.limits.credential_lease / 3),
-                workload=Workload.AUTHORITY,
-            )
+            for attempt in range(16):
+                self._connection()
+                remaining = attempt_deadline - loop.time()
+                if remaining <= 0:
+                    raise TimeoutError("Authoritative validation deadline exhausted")
+                try:
+                    expiration = await run_blocking(
+                        validate, budget=remaining, workload=Workload.AUTHORITY
+                    )
+                    break
+                except AuthorityContentionError:
+                    # Only a known lock-acquisition failure is retryable. Do not
+                    # retry an ambiguous storage error, revocation or abandoned worker.
+                    delay = min(0.005 * (2 ** attempt), 0.02)
+                    if attempt == 15 or loop.time() + delay >= attempt_deadline:
+                        raise
+                    self._telemetry.record(Event.AUTHORITY_RETRY)
+                    await asyncio.sleep(delay)
+            else:
+                raise TimeoutError("Authoritative validation retries exhausted")
+
             self._connection()
-            deadline = started + self.limits.credential_lease
-            if loop.time() >= deadline:
+            if loop.time() >= min(attempt_deadline, lease_deadline):
                 raise AuthenticationError("Authoritative validation completed too late")
-            self._validated_until = deadline
+            # Keep the old timer armed until a fresh complete read is accepted.
+            self._validated_until = lease_deadline
             self._credential_expiration = expiration
             if self._authority_handle:
                 self._authority_handle.cancel()
             if self._state is State.ESTABLISHED:
-                self._authority_handle = loop.call_at(deadline, self._authority_expired)
+                self._authority_handle = loop.call_at(lease_deadline, self._authority_expired)
 
     async def _monitor_authority(self):
         try:
@@ -332,15 +368,31 @@ class TLSStream:
                     await self._refresh_authority()
         except asyncio.CancelledError:
             return
+        except RevokedIdentityError:
+            self._authority_failure(Event.IDENTITY_REVOKED)
         except Exception:
-            self._termination_reason = "authority_unavailable"
-            self._telemetry.record(Event.AUTHORITY_FAILED)
-            self.abort()
+            self._authority_failure(Event.AUTHORITY_UNAVAILABLE)
+
+    def _authority_failure(self, event: Event):
+        # Callback, timer, monitor and fast guard may race; attribute termination once.
+        if self._state not in (
+            State.HANDSHAKING, State.VERIFYING, State.CONFIRMING, State.ESTABLISHED
+        ):
+            return
+        self._termination_reason = event.value
+        self._telemetry.record(Event.AUTHORITY_FAILED)
+        self._telemetry.record(event)
+        self.abort()
 
     def _authority_expired(self):
-        self._termination_reason = "authority_lease_expired"
-        self._telemetry.record(Event.AUTHORITY_FAILED)
-        self.abort()
+        self._authority_failure(Event.AUTHORITY_LEASE_EXPIRED)
+
+    def _peer_revoked(self):
+        self._authority_failure(Event.IDENTITY_REVOKED)
+
+    def _credential_invalidated(self):
+        # A local lifecycle callback also covers retirement/destruction.
+        self._authority_failure(Event.CREDENTIAL_INVALIDATED)
 
     def _stop_authority(self):
         try:
@@ -463,10 +515,10 @@ class TLSStream:
                 self._transition(State.CONFIRMING, State.ESTABLISHED)
                 loop = asyncio.get_running_loop()
                 self._unsubscribe = self._provider.revocations.subscribe(
-                    self._peer.spki_sha256, lambda: loop.call_soon_threadsafe(self.abort)
+                    self._peer.spki_sha256, lambda: loop.call_soon_threadsafe(self._peer_revoked)
                 )
                 self._unsubscribe_credentials = self._provider.subscribe_credentials(
-                    lambda: loop.call_soon_threadsafe(self.abort)
+                    lambda: loop.call_soon_threadsafe(self._credential_invalidated)
                 )
                 await self._refresh_authority()
                 self._live()  # Fresh authority after readiness/subscriptions, before publication.
@@ -488,6 +540,9 @@ class TLSStream:
         except SSL.Error:
             self.abort()
             raise AuthenticationError("TLS establishment failed") from None
+        except RevokedIdentityError:
+            self._authority_failure(Event.IDENTITY_REVOKED)
+            raise
         except BaseException:
             self.abort()
             raise
