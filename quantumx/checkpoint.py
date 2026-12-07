@@ -18,7 +18,12 @@ from types import ModuleType
 from typing import Protocol
 from urllib.parse import quote
 
-from .errors import AuthenticationError, ConfigurationError, ResourceLimitError
+from .errors import (
+    AuthenticationError,
+    AuthorityContentionError,
+    ConfigurationError,
+    ResourceLimitError,
+)
 from .files import atomic_private_write, credential_file, strict_object
 
 fcntl: ModuleType | None
@@ -177,7 +182,7 @@ class ProtectedState:
             raise
 
     @contextmanager
-    def _locked(self, write):
+    def _locked(self, write, *, lock_timeout=0.2):
         if fcntl is None:
             raise ConfigurationError("Filesystem locking is unavailable")
         fd = os.open(
@@ -193,29 +198,34 @@ class ProtectedState:
                 or info.st_mode & 0o077
             ):
                 raise AuthenticationError("Invalid security database lock")
-            deadline = time.monotonic() + 0.2
+            deadline = time.monotonic() + lock_timeout
             while True:
+                if time.monotonic() >= deadline:
+                    raise AuthorityContentionError("Security database lock deadline exhausted")
                 try:
                     fcntl.flock(fd, (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                    if time.monotonic() >= deadline:
+                        raise AuthorityContentionError("Security database lock deadline exhausted")
                     break
                 except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise ResourceLimitError(
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AuthorityContentionError(
                             "Security database lock deadline exhausted"
                         ) from None
-                    time.sleep(0.002)
+                    time.sleep(min(0.002, remaining))
             yield
         finally:
             os.close(fd)
 
     @contextmanager
-    def transaction(self, *, write=False):
-        with self._locked(write):
-            with self._transaction(write) as db:
+    def transaction(self, *, write=False, lock_timeout=0.2, advance_if_unchanged=True):
+        with self._locked(write, lock_timeout=lock_timeout):
+            with self._transaction(write, advance_if_unchanged=advance_if_unchanged) as db:
                 yield db
 
     @contextmanager
-    def _transaction(self, write):
+    def _transaction(self, write, *, advance_if_unchanged=True):
         db = None
         try:
             db = self._connect()
@@ -223,8 +233,11 @@ class ProtectedState:
             row = db.execute("SELECT token,policy FROM guard WHERE id=1").fetchone()
             if row is None or row[1] != self.policy or row[0] != self.checkpoint.read():
                 raise AuthenticationError("Security state, policy or checkpoint is inconsistent")
+            changes_before = db.total_changes
             yield db
-            if write:
+            # Only explicitly opted-in data-only transactions may skip a no-op write.
+            # Schema-changing/bootstrap and all other callers retain the original contract.
+            if write and (advance_if_unchanged or db.total_changes != changes_before):
                 token = secrets.token_hex(32)
                 db.execute("UPDATE guard SET token=? WHERE id=1", (token,))
                 self.checkpoint.compare_and_set(row[0], token)

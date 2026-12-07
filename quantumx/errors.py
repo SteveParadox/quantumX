@@ -33,6 +33,18 @@ class ResourceLimitError(QuantumXError):
     pass
 
 
+class AuthorityContentionError(ResourceLimitError):
+    """Retryable contention before a read-only authority operation commits anything."""
+
+
+class WorkerAdmissionError(ResourceLimitError):
+    """Worker capacity exhausted before an operation was admitted."""
+
+
+class RevokedIdentityError(AuthenticationError):
+    """A positive authoritative revocation decision, not an unavailable authority."""
+
+
 class BackpressureError(ResourceLimitError):
     """A new local operation was rejected before queueing or changing session state."""
 

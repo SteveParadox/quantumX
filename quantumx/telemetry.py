@@ -13,6 +13,11 @@ from .errors import ConfigurationError
 
 class Event(StrEnum):
     AUTHORITY_FAILED = "authority_failed"
+    AUTHORITY_RETRY = "authority_retry"
+    AUTHORITY_UNAVAILABLE = "authority_unavailable"
+    AUTHORITY_LEASE_EXPIRED = "authority_lease_expired"
+    IDENTITY_REVOKED = "identity_revoked"
+    CREDENTIAL_INVALIDATED = "credential_invalidated"
     ADMITTED = "admitted"
     REJECTED = "rejected"
     HANDSHAKE_FAILED = "handshake_failed"
