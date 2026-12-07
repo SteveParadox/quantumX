@@ -376,7 +376,7 @@ class TLSStream:
     def _authority_failure(self, event: Event):
         # Callback, timer, monitor and fast guard may race; attribute termination once.
         if self._state not in (
-            State.HANDSHAKING, State.VERIFYING, State.CONFIRMING, State.ESTABLISHED
+            State.HANDSHAKING, State.VERIFYING, State.CONFIRMING, State.ESTABLISHED, State.CLOSING
         ):
             return
         self._termination_reason = event.value
