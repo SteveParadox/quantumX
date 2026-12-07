@@ -10,14 +10,20 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 from quantumx.core import (
     Client,
     ClientConfig,
+    Limits,
     PinnedPeer,
     QuantumXError,
+    RevocationFiles,
     ServerConfig,
     State,
     serve,
     spki_pin,
 )
-from quantumx.errors import AuthorityContentionError, RevokedIdentityError
+from quantumx.errors import (
+    AuthorityContentionError,
+    RevokedIdentityError,
+    WorkerAdmissionError,
+)
 from quantumx.infrastructure import FileCheckpoint, PersistentRevocations
 
 from .conftest import run
@@ -99,8 +105,15 @@ def test_cross_process_revocation_retries_preserve_unrelated_session(
 
         database = pq_pki.path / "security-state" / "peer.db"
         checkpoint = pq_pki.path / "security-checkpoints" / "peer.checkpoint"
-        async with serve(ServerConfig(st), handler) as listener:
-            client = Client(ClientConfig("127.0.0.1", listener.port, ct))
+        # Separate endpoint authority state, as in the external SDK lab. A server
+        # revocation must not artificially contend with the client-side database.
+        client_database = database.with_name("client-peer.db")
+        client_checkpoint = checkpoint.with_name("client-peer.checkpoint")
+        PersistentRevocations.create(client_database, FileCheckpoint(client_checkpoint))
+        ct = replace(ct, revocations=RevocationFiles(client_database, client_checkpoint))
+        limits = Limits(credential_lease=3)
+        async with serve(ServerConfig(st, limits=limits), handler) as listener:
+            client = Client(ClientConfig("127.0.0.1", listener.port, ct, limits=limits))
             old = await client.connect()
             try:
                 await exchange(old, b"old before rotation")
@@ -143,7 +156,9 @@ def test_cross_process_revocation_retries_preserve_unrelated_session(
                     with pytest.raises(QuantumXError):
                         await old.send(b"revoked")
                         await old.receive()
-                    rejected = Client(ClientConfig("127.0.0.1", listener.port, ct))
+                    rejected = Client(
+                        ClientConfig("127.0.0.1", listener.port, ct, limits=limits)
+                    )
                     with pytest.raises(QuantumXError):
                         async with rejected.session():
                             pytest.fail("revoked identity authenticated")
@@ -226,5 +241,71 @@ def test_noncontention_authority_failure_is_not_retried(pq_pki, pq_endpoints, mo
                 assert counters["authority_unavailable"] > before["authority_unavailable"]
             finally:
                 session.abort()
+
+    run(scenario())
+
+
+def test_live_check_preserves_check_hook_and_restores_budget(tmp_path, monkeypatch):
+    authority = PersistentRevocations.create(
+        tmp_path / "peers.db", FileCheckpoint(tmp_path / "peers.checkpoint")
+    )
+    original = authority._check
+    observed = []
+
+    def inspect(pin, *, lock_timeout):
+        observed.append(lock_timeout)
+        if len(observed) == 1:
+            raise AuthorityContentionError("injected contention")
+        return original(pin, lock_timeout=lock_timeout)
+
+    monkeypatch.setattr(authority, "_check", inspect)
+    check = authority.check
+    calls = []
+
+    def wrapper(pin):
+        calls.append(pin)
+        return check(pin)
+
+    monkeypatch.setattr(authority, "check", wrapper)
+    with pytest.raises(AuthorityContentionError):
+        authority.check_live("a" * 64)
+    authority.check("b" * 64)
+    assert calls == ["a" * 64, "b" * 64]
+    assert observed == [0.01, 0.2]
+
+
+def test_live_authority_recovers_from_pre_submission_worker_pressure(
+    pq_pki, pq_endpoints, monkeypatch
+):
+    from quantumx import transport
+    from quantumx.workers import Workload
+
+    async def scenario():
+        ct, st = configurations(pq_pki, pq_endpoints, files=True)
+        async with serve(ServerConfig(st), echo_handler) as listener:
+            client = Client(ClientConfig("127.0.0.1", listener.port, ct))
+            async with client.session() as session:
+                await exchange(session, b"before pressure")
+                before = listener.health["counters"]
+                original = transport.run_blocking
+                rejected = []
+
+                async def pressured(operation, *, budget, workload):
+                    if workload is Workload.AUTHORITY and len(rejected) < 3:
+                        rejected.append(budget)
+                        raise WorkerAdmissionError("injected pre-submission pressure")
+                    return await original(operation, budget=budget, workload=workload)
+
+                monkeypatch.setattr(transport, "run_blocking", pressured)
+                await wait_for(lambda: len(rejected) == 3)
+                await wait_for(
+                    lambda: listener.health["counters"]["authority_retry"]
+                    > before["authority_retry"]
+                )
+                await exchange(session, b"after pressure")
+                assert session.state is State.ESTABLISHED
+                assert listener.health["counters"]["authority_unavailable"] == (
+                    before["authority_unavailable"]
+                )
 
     run(scenario())
