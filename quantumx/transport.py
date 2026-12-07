@@ -557,7 +557,7 @@ class TLSStream:
         except RevokedIdentityError:
             self._authority_failure(Event.IDENTITY_REVOKED)
             raise
-        except (AuthorityContentionError, WorkerAdmissionError):
+        except AuthorityContentionError:
             self._authority_failure(Event.AUTHORITY_UNAVAILABLE)
             raise
         except BaseException:
