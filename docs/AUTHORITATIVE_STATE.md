@@ -23,12 +23,14 @@ Refresh interval and worker wait budget are at most lease/3. A separate event-lo
 invalidates the session when its lease expires, even if storage is still blocked.
 For established sessions, the built-in revocation backend takes short (10 ms) shared
 lock attempts rather than occupying an authority worker for the full 200 ms administrative
-lock budget. Only explicitly classified lock-acquisition contention is retried, at most
-16 attempts with bounded asynchronous backoff (5–20 ms). All attempts share the
+lock budget. Only explicitly classified lock-acquisition contention and pre-submission
+worker admission rejection are retried, at most 16 attempts with jittered asynchronous
+backoff (2.5–20 ms). No executing or abandoned worker is resubmitted. All attempts share the
 original refresh budget, lease age and previous lease deadline; the old timer remains
 armed until a complete fresh validation succeeds. No stale success, retry of an
 ambiguous persistence failure, or revocation bypass is allowed. Custom authority
-implementations retain their original check contract. A sustained outage can still
+implementations retain their original check contract. Built-in live checks use the same
+normal check entry point with a thread-scoped shorter lock budget. A sustained outage can still
 terminate unrelated sessions; this is deliberate fail-closed behavior.
 
 Cached local and peer expiration are checked before access, including expiry boundaries
