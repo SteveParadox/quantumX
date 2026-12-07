@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from .errors import (
     RevokedIdentityError,
     StateError,
     TransportError,
+    WorkerAdmissionError,
 )
 from .identity import PeerIdentity
 from .policy import NegotiatedSecurity
@@ -338,10 +340,12 @@ class TLSStream:
                         validate, budget=remaining, workload=Workload.AUTHORITY
                     )
                     break
-                except AuthorityContentionError:
-                    # Only a known lock-acquisition failure is retryable. Do not
-                    # retry an ambiguous storage error, revocation or abandoned worker.
-                    delay = min(0.005 * (2 ** attempt), 0.02)
+                except (AuthorityContentionError, WorkerAdmissionError):
+                    # Known lock-acquisition or pre-submission admission failure.
+                    # Never retry ambiguous storage errors or abandoned work.
+                    # Stagger retries so monitors do not resubmit in lockstep.
+                    ceiling = min(0.005 * (2 ** attempt), 0.02)
+                    delay = ceiling * (0.5 + secrets.randbelow(1001) / 2000)
                     if attempt == 15 or loop.time() + delay >= attempt_deadline:
                         raise
                     self._telemetry.record(Event.AUTHORITY_RETRY)
@@ -359,6 +363,16 @@ class TLSStream:
                 self._authority_handle.cancel()
             if self._state is State.ESTABLISHED:
                 self._authority_handle = loop.call_at(lease_deadline, self._authority_expired)
+
+    async def _initial_authority_refresh(self):
+        try:
+            await self._refresh_authority()
+        except RevokedIdentityError:
+            self._authority_failure(Event.IDENTITY_REVOKED)
+            raise
+        except Exception:
+            self._authority_failure(Event.AUTHORITY_UNAVAILABLE)
+            raise
 
     async def _monitor_authority(self):
         try:
@@ -462,7 +476,7 @@ class TLSStream:
                 if self._state is not State.HANDSHAKING:
                     raise StateError("TLS initialization interrupted by termination")
                 self._tls = connection
-                await self._refresh_authority()
+                await self._initial_authority_refresh()
                 while True:
                     try:
                         self._connection().do_handshake()
@@ -520,7 +534,7 @@ class TLSStream:
                 self._unsubscribe_credentials = self._provider.subscribe_credentials(
                     lambda: loop.call_soon_threadsafe(self._credential_invalidated)
                 )
-                await self._refresh_authority()
+                await self._initial_authority_refresh()
                 self._live()  # Fresh authority after readiness/subscriptions, before publication.
                 monitoring = self._monitor_authority()
                 try:
@@ -542,6 +556,9 @@ class TLSStream:
             raise AuthenticationError("TLS establishment failed") from None
         except RevokedIdentityError:
             self._authority_failure(Event.IDENTITY_REVOKED)
+            raise
+        except (AuthorityContentionError, WorkerAdmissionError):
+            self._authority_failure(Event.AUTHORITY_UNAVAILABLE)
             raise
         except BaseException:
             self.abort()
