@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, TypeVar
 
-from .errors import AuthenticationError, ConfigurationError, QuantumXError, ResourceLimitError
+from .errors import AuthenticationError, ConfigurationError, QuantumXError, WorkerAdmissionError
 
 T = TypeVar("T")
 
@@ -50,7 +50,7 @@ class _Pool:
     def submit(self, job: _Job):
         with self._lock:
             if self._running >= self.capacity:
-                raise ResourceLimitError("Security workload capacity exhausted")
+                raise WorkerAdmissionError("Security workload capacity exhausted")
             self._running += 1
             try:
                 if self._threads < min(self._running, self.max_workers):
