@@ -78,7 +78,9 @@ synchronous/process-local or signature-only descriptions for these paths. Matchi
 rollback of both DB and checkpoint, selective table restoration, privileged edits,
 instantaneous global revocation, arbitrary worker termination and automatic lost-history
 reconstruction are not provided. Vault metadata remains an administrative trust boundary.
-Blocking16 workers can deny unrelated validation; overload fails closed. File checkpoints
+Isolated worker lanes prevent replay storage from consuming authority slots.
+Authority-lane saturation can still deny unrelated validation; overload fails closed.
+See [worker limits](PERFORMANCE.md). File checkpoints
 require independent operational protection; no hardware/distributed authority or TUF
 implementation is claimed. The implementation remains experimental.
 

@@ -33,7 +33,7 @@ checkpoint/database readers observing a partially advanced pair; all waits are b
   an administrator's rollback to ACTIVE metadata safe or provide hardware key custody.
 - Revocation is bounded-staleness, not instantaneous business authorization. Already
   delivered data and side effects cannot be undone. Event-loop progress is required.
-- Sixteen blocked daemon workers can exhaust validation capacity; fail-closed overload
+- The authority worker lane can exhaust validation capacity; fail-closed overload
   can affect unrelated sessions. No forced thread termination or hard isolation claim.
 - Lost or indeterminate authoritative history can require offline recovery or continued
   unavailability. There is deliberately no automatic empty-store/reset fallback.

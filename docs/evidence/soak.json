@@ -1,0 +1,42 @@
+{
+  "duration_seconds": 60.005,
+  "concurrent_connections": 4,
+  "round_trips": 113598,
+  "payload_bytes": 1024,
+  "peak_process_rss_kib": 46488,
+  "slow_connection_flood": {
+    "attempted": 100,
+    "observed": {
+      "active": 0,
+      "owned_transports": 0,
+      "unresponsive_tasks": 0,
+      "pending_handlers": 0,
+      "startup_pending": false,
+      "counters": {
+        "authority_failed": 0,
+        "admitted": 4,
+        "rejected": 14,
+        "handshake_failed": 4,
+        "connection_failed": 0,
+        "capacity": 0,
+        "task_failed": 0,
+        "established": 0,
+        "terminated": 8,
+        "forced_shutdown": 0,
+        "unresponsive": 0,
+        "revocation_notification_failed": 0,
+        "logging_failed": 0,
+        "logging_dropped": 0
+      },
+      "handshaking": 0,
+      "accepted": 4,
+      "rejected": 14,
+      "source_records": 1,
+      "peak_sampled_active": 2,
+      "peak_sampled_handshaking": 2
+    },
+    "cleanup_active": 0
+  },
+  "errors": 0,
+  "scope": "isolated Linux loopback; no production capacity claim"
+}

@@ -77,9 +77,12 @@ delivered data/identity copies and side effects cannot be revoked from applicati
 
 ## Persistent policy and recovery
 
-Sixteen daemon security workers execute process-wide with no submission queue. Replay
-also bounds its local work admission. Cancelled/timed-out jobs retain their slots until
-actual work exits. Saturation fails closed; it may deny unrelated validation too.
+Three process-wide lazy daemon pools isolate handshake, authority and storage work.
+Thread caps are 8/8/16; each lane admits at most 16 queued plus executing jobs. Replay
+also bounds local admission. Cancelled/timed-out jobs retain admission until actual
+completion. Saturation fails closed within the affected lane. Idle threads are reused
+and do not retain completed job references. See [performance](docs/PERFORMANCE.md)
+for memory costs, queue semantics and residual cross-session interference.
 Use separate supervised processes when hard workload isolation is needed.
 
 ProtectedState uses bounded cross-process shared/exclusive locks around SQLite AND
@@ -139,3 +142,10 @@ their independently owned TLS state and require authority revocation when retire
 must be invalidated. Server shutdown retains its final snapshot through
 `shutdown_result`. See [R6 review](docs/R6_REVIEW.md) for these boundaries and type-check
 coverage; the cryptographic transport and wire format are unchanged.
+
+## Model-checking scope
+
+[Bounded TLA+ models](docs/FORMAL_VERIFICATION.md) check application lifecycle,
+authentication guards, sequencing and cancelled-worker accounting. They assume verified
+TLS and trusted identity configuration; they do not prove the Python implementation
+or cryptographic protocol. Concrete regression and interoperability tests remain required.

@@ -126,3 +126,15 @@ refresh, nondefault durable authority capacity, retained shutdown results and st
 analysis enforcement. Credential refresh is not session revocation; publication and
 existing-session ownership are documented separately. Full strict implementation-wide
 annotations remain an assurance limitation despite the new all-module checker gate.
+
+## Workload isolation and model checking (2026-12-06)
+
+| Scope | Status and evidence | Limitations |
+|---|---|---|
+| Security workload interference | Isolated bounded handshake/authority/storage lanes; real TLS succeeds with saturated replay workers; cancellation retains admission | Class isolation, not tenant/process isolation; native GIL blocking remains |
+| Duplicate peer validation | One full verification per endpoint via connection-specific authenticate; standalone security remains validating | Distinct credential freshness boundaries retained intentionally |
+| Allocation and throughput | Single-chunk authenticated bytes reused; repeatable benchmark and raw evidence | Idle pools retain memory; no overall RSS reduction claimed |
+| Authentication/lifecycle/replay model | TLC positive checks and four required counterexample controls | Finite abstraction; no cryptographic or implementation refinement proof |
+
+See [performance](docs/PERFORMANCE.md), [formal scope](docs/FORMAL_VERIFICATION.md)
+and [verification](docs/VERIFICATION.md). No cryptographic/wire policy changes.

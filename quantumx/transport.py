@@ -22,7 +22,7 @@ from .identity import PeerIdentity
 from .policy import NegotiatedSecurity
 from .provider import CryptographicProvider, Role
 from .telemetry import DEFAULT_TELEMETRY, Event, SecurityTelemetry
-from .workers import run_blocking
+from .workers import Workload, run_blocking
 
 READ_CHUNK = 16384
 READY = {Role.CLIENT: b"QX3 client ready\n", Role.SERVER: b"QX3 server ready\n"}
@@ -311,6 +311,7 @@ class TLSStream:
             expiration = await run_blocking(
                 validate,
                 budget=min(self.limits.authentication_timeout, self.limits.credential_lease / 3),
+                workload=Workload.AUTHORITY,
             )
             self._connection()
             deadline = started + self.limits.credential_lease
@@ -402,7 +403,9 @@ class TLSStream:
         try:
             async with asyncio.timeout(self.limits.handshake_timeout):
                 connection = await run_blocking(
-                    self._provider.new_connection, budget=self.limits.authentication_timeout
+                    self._provider.new_connection,
+                    budget=self.limits.authentication_timeout,
+                    workload=Workload.HANDSHAKE,
                 )
                 if self._state is not State.HANDSHAKING:
                     raise StateError("TLS initialization interrupted by termination")
@@ -421,17 +424,23 @@ class TLSStream:
                 async with asyncio.timeout(self.limits.authentication_timeout):
                     self._transition(State.HANDSHAKING, State.VERIFYING)
                     connection = self._connection()
-                    peer = await run_blocking(
-                        lambda: self._provider.verify(connection),
+
+                    def authenticate():
+                        combined = getattr(self._provider, "authenticate", None)
+                        if combined is not None:
+                            return combined(connection)
+                        # Compatibility with providers implementing the original contract.
+                        return self._provider.verify(connection), self._provider.security(
+                            connection
+                        )
+
+                    peer, security = await run_blocking(
+                        authenticate,
                         budget=self.limits.authentication_timeout,
+                        workload=Workload.HANDSHAKE,
                     )
                     self._connection()
                     self._peer = peer
-                    security = await run_blocking(
-                        lambda: self._provider.security(connection),
-                        budget=self.limits.authentication_timeout,
-                    )
-                    self._connection()
                     self._security = security
                     # RFC 9266's fixed label, zero-length context, 32-byte output.
                     self._binding = self._connection().export_keying_material(
@@ -484,15 +493,23 @@ class TLSStream:
             raise
 
     async def _read_plain(self, count: int) -> bytes:
-        result = bytearray()
+        result: bytearray | None = None
+        remaining = count
+        consumed = False
         try:
-            while len(result) < count:
+            while remaining:
                 try:
-                    chunk = self._connection().recv(min(READ_CHUNK, count - len(result)))
+                    chunk = self._connection().recv(min(READ_CHUNK, remaining))
                     if not chunk:
                         raise TransportError("Unexpected empty TLS record")
-                    result.extend(chunk)
+                    consumed = True
                     self._flush()
+                    if result is None and len(chunk) == count:
+                        return chunk  # Already authenticated immutable bytes; no accumulation copy.
+                    if result is None:
+                        result = bytearray()
+                    result.extend(chunk)
+                    remaining -= len(chunk)
                 except SSL.WantReadError:
                     self._flush()
                     await self._drain()
@@ -506,9 +523,9 @@ class TLSStream:
                 except SSL.Error:
                     self._termination_reason = "tls_record_failed"
                     raise TransportError("TLS record processing failed") from None
-            return bytes(result)
+            return bytes(result) if result is not None else b""
         except BaseException:
-            if result:
+            if consumed:
                 self._interrupted_plaintext = True
             raise
 

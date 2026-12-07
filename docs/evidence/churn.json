@@ -1,0 +1,13 @@
+{
+  "seconds": 30.015,
+  "completed_connections": 4396,
+  "peak_owned_connections": 4,
+  "configured_connection_cap": 8,
+  "peak_sampled_asyncio_tasks": 32,
+  "baseline_fds": 7,
+  "final_fds": 7,
+  "remaining_owned": 0,
+  "remaining_connection_tasks": 0,
+  "peak_process_rss_kib": 47736,
+  "scope": "isolated Linux loopback, four concurrent fresh hybrid TLS sessions; no production capacity claim"
+}

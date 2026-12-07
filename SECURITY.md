@@ -2,8 +2,9 @@
 
 quantumX remains **experimental**. Only the installed quantumx package and explicitly
 configured v3 example are supported. Historical research text is not a provider.
-No formal verification, FIPS module validation or production security certification
-is claimed. Use of FIPS 203/204 algorithms is distinct from certification.
+Finite application-state models are checked with TLA+/TLC; see
+[the precise assurance scope](docs/FORMAL_VERIFICATION.md). No full implementation or
+cryptographic proof, FIPS module validation or production security certification is claimed. Use of FIPS 203/204 algorithms is distinct from certification.
 
 Policy version 1, revision 2026-12-05 requires TLS 1.3, X25519MLKEM768,
 TLS_AES_256_GCM_SHA384, ALPN quantumx/3, mutual verified certificates, exact configured
@@ -102,3 +103,7 @@ Core API v1 (0.6.x) provides a documented application integration contract; it i
 a production-security or certification claim. SDK configuration retains mandatory
 hybrid TLS, independently configured trust and durable revocation. API migrations
 and ownership are described in [docs/SDK.md](docs/SDK.md).
+
+Security workers are isolated by workload class with bounded admission and reusable
+threads. Cancellation retains capacity until actual completion; pool saturation still
+fails closed. See [resource limits and performance evidence](docs/PERFORMANCE.md).
