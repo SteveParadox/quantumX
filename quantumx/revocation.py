@@ -99,6 +99,7 @@ class PersistentRevocations:
         from .checkpoint import ProtectedState
 
         self._notifications = Revocations(capacity)
+        self._read_context = threading.local()
         self._state = ProtectedState(
             Path(path),
             checkpoint,
@@ -118,12 +119,17 @@ class PersistentRevocations:
         return cls(path, checkpoint, capacity=capacity, create=True)
 
     def check(self, pin):
-        self._check(pin, lock_timeout=0.2)
+        self._check(pin, lock_timeout=getattr(self._read_context, "timeout", 0.2))
 
     def check_live(self, pin):
-        # A live monitor retries outside the worker pool, under its original lease.
-        # Ordinary synchronous/handshake checks retain the existing lock budget.
-        self._check(pin, lock_timeout=0.01)
+        # Preserve the normal check entry point, including instance instrumentation.
+        # The shorter budget is scoped to this worker thread and restored on failure.
+        previous = getattr(self._read_context, "timeout", 0.2)
+        self._read_context.timeout = 0.01
+        try:
+            self.check(pin)
+        finally:
+            self._read_context.timeout = previous
 
     def _check(self, pin, *, lock_timeout):
         if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
