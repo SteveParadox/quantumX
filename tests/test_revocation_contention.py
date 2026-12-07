@@ -289,15 +289,20 @@ def test_live_authority_recovers_from_pre_submission_worker_pressure(
                 before = listener.health["counters"]
                 original = transport.run_blocking
                 rejected = []
+                recovered = asyncio.Event()
 
                 async def pressured(operation, *, budget, workload):
                     if workload is Workload.AUTHORITY and len(rejected) < 3:
                         rejected.append(budget)
                         raise WorkerAdmissionError("injected pre-submission pressure")
-                    return await original(operation, budget=budget, workload=workload)
+                    result = await original(operation, budget=budget, workload=workload)
+                    if workload is Workload.AUTHORITY and len(rejected) == 3:
+                        recovered.set()
+                    return result
 
                 monkeypatch.setattr(transport, "run_blocking", pressured)
                 await wait_for(lambda: len(rejected) == 3)
+                await asyncio.wait_for(recovered.wait(), 2)
                 await wait_for(
                     lambda: listener.health["counters"]["authority_retry"]
                     > before["authority_retry"]
@@ -309,3 +314,20 @@ def test_live_authority_recovers_from_pre_submission_worker_pressure(
                 )
 
     run(scenario())
+
+
+def test_lock_acquired_after_deadline_is_not_used(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from quantumx import checkpoint
+
+    authority = PersistentRevocations.create(
+        tmp_path / "peers.db", FileCheckpoint(tmp_path / "peers.checkpoint")
+    )
+    # No sleeps or scheduler assumptions: advance the clock immediately after
+    # real lock acquisition, before any database transaction is allowed to start.
+    times = iter((0.0, 0.0, 0.201))
+    monkeypatch.setattr(checkpoint, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    with pytest.raises(AuthorityContentionError):
+        with authority._state.transaction():
+            pytest.fail("late lock acquisition was accepted")
