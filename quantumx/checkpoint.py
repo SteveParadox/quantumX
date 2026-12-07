@@ -200,8 +200,12 @@ class ProtectedState:
                 raise AuthenticationError("Invalid security database lock")
             deadline = time.monotonic() + lock_timeout
             while True:
+                if time.monotonic() >= deadline:
+                    raise AuthorityContentionError("Security database lock deadline exhausted")
                 try:
                     fcntl.flock(fd, (fcntl.LOCK_EX if write else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                    if time.monotonic() >= deadline:
+                        raise AuthorityContentionError("Security database lock deadline exhausted")
                     break
                 except BlockingIOError:
                     remaining = deadline - time.monotonic()
